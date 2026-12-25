@@ -146,8 +146,8 @@ class _Turn:
                                    f"{self._name(tickers[0])} with?",
                                    pending=self._choice("compare", [], tickers, rest))
             tickers = [*others, *tickers]
-        if intent is None and len(tickers) == 1 and language.ABOUT.search(rest) \
-                and not language.unknown_words(rest):
+        if intent is None and len(tickers) == 1 and (language.is_request(rest) or language.ABOUT.search(
+                rest) and not language.unknown_words(rest)):
             intent = "timeline"  # some request "about X", in words we do not know
         if intent is None and len(tickers) == 1:
             return self._reply("clarify", tickers, f"What would you like to know about "

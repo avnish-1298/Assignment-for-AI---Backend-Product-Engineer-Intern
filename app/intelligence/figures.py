@@ -36,6 +36,9 @@ OLD_BEFORE = re.compile(
     r"\b(?:not|instead of|rather than|from|against|versus|vs\.?|than|earlier|previously|"
     r"compared (?:to|with)|by)\s+(?:the |an? |about |around |nearly |earlier |previous )*$",
     re.I)
+# "Cut its workforce by 200" gives the size of the cut, not a comparison.
+CUT_BY = re.compile(r"\b(?:workforce|staff|headcount|team|newsroom|payroll|jobs|ranks|crew|manpower)\b"
+                    r"[^.,;]{0,25}\bby\s+(?:about |around |nearly |some |up to )?$", re.I)
 OLD_AFTER = re.compile(r"^[^.,;]{0,25}\b(?:reported|stated|announced) (?:earlier|previously)",
                        re.I)
 
@@ -140,7 +143,7 @@ def figures(text: str) -> list[Figure]:
         amount = float(number.replace(",", "")) * SCALES.get(scale, 1)
         found.append(Figure(match.start(), match.end(), amount, in_rupees,
                             scale in RUPEE_SCALES, counted,
-                            bool(OLD_BEFORE.search(before) or OLD_REPORT.search(before) or OLD_AFTER.match(after))))
+                            bool(OLD_BEFORE.search(before) and not CUT_BY.search(before) or OLD_REPORT.search(before) or OLD_AFTER.match(after))))
     return found
 
 

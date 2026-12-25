@@ -1,10 +1,11 @@
-"""Score the service on companies it has never seen: python evals/run_generalisation.py [--blind]
+"""Score the service on companies it has never seen: python evals/run_generalisation.py [--blind | --holdout]
 
 Three independent sets live in evals/generalisation/: article cases, a second feed, and
 conversations about that feed's companies. The expected answers were written before the
 first run. A failure is always printed and counted.
 --json FILE also saves the results. --blind scores evals/blind/ instead, a set written
-after the first one had been used to improve the rules.
+after the first one had been used to improve the rules. --holdout scores evals/holdout/,
+which was written after the rules were frozen and must not be used to change them.
 """
 import json
 import logging
@@ -23,6 +24,7 @@ from app.main import create_app  # noqa: E402
 
 FOLDER = Path(__file__).parent / "generalisation"
 BLIND = Path(__file__).parent / "blind"
+HOLDOUT = Path(__file__).parent / "holdout"
 CASES = json.loads((FOLDER / "article_cases.json").read_text())
 FEED = json.loads((FOLDER / "second_feed.json").read_text())
 FEED_EXPECTED = json.loads((FOLDER / "second_feed_expected.json").read_text())
@@ -49,7 +51,7 @@ class ListFeed:
 class Score:
     """Counts right answers per metric and explains the wrong ones."""
     def __init__(self):
-        self.right, self.total = Counter(), Counter()
+        self.right, self.total = Counter(), Counter()  # one count per checked answer
         self.failures: list[dict] = []
 
     def mark(self, metric, want, got, right=None) -> bool:
@@ -123,9 +125,9 @@ def run_second_feed() -> Score:
         return score_articles(client, path, FEED["companies"], FEED_EXPECTED["expect"])
 
 
-def run_chat(conversation) -> Score:
+def run_chat(conversation, feed=FEED) -> Score:
     score = Score()
-    with service(FEED["companies"], FEED["articles"]) as (client, _, load):
+    with service(feed["companies"], feed["articles"]) as (client, _, load):
         for step in conversation["steps"]:
             before = len(score.failures)
             if "ingest" in step:
@@ -170,22 +172,23 @@ def _check_reply(client, step, score) -> None:
             score.failures.append({"metric": metric, "expected": want, "actual": answer})
 
 
-def main(blind: bool = False) -> dict:
+def main(folder: Path = FOLDER) -> dict:
     total, results = Score(), []
-    cases, chats = CASES, CHATS
-    if blind:
-        cases = json.loads((BLIND / "article_cases.json").read_text())
-        chats = json.loads((BLIND / "chat_cases.json").read_text())["conversations"]
+    cases = json.loads((folder / "article_cases.json").read_text())
+    chats = json.loads((folder / "chat_cases.json").read_text())["conversations"]
+    # The blind conversations are about the second feed too; the holdout has its own.
+    feed = json.loads((folder / "feed.json").read_text()) if (folder / "feed.json").exists() else FEED
     runs = [(c["id"], c["topic"], " | ".join(a["body"] for a in c["articles"]),
              lambda c=c: run_case(c, cases["companies"])) for c in cases["cases"]]
-    if not blind:
+    if folder == FOLDER:
         runs.append(("SECOND-FEED", "whole feed", "second_feed.json", run_second_feed))
     runs += [(c["id"], c["group"], " > ".join(s["message"] for s in c["steps"] if "message" in s),
-              lambda c=c: run_chat(c)) for c in chats]
+              lambda c=c: run_chat(c, feed)) for c in chats]
     for test_id, topic, text, run in runs:
         score = run()
         total.add(score)
-        results.append({"id": test_id, "topic": topic, "input": text, "failures": score.failures})
+        results.append({"id": test_id, "topic": topic, "input": text, "failures": score.failures,
+                        "counts": {NAMES[k]: [score.right[k], n] for k, n in score.total.items()}})
         print("FAIL" if score.failures else "PASS", test_id, topic)
     failed = [r for r in results if r["failures"]]
     print(f"\n{len(failed)} failed")
@@ -208,7 +211,7 @@ def main(blind: bool = False) -> dict:
 
 if __name__ == "__main__":
     logging.disable(logging.WARNING)  # rejected records are expected here
-    report = main("--blind" in sys.argv)
+    report = main(BLIND if "--blind" in sys.argv else HOLDOUT if "--holdout" in sys.argv else FOLDER)
     if "--json" in sys.argv:
         Path(sys.argv[sys.argv.index("--json") + 1]).write_text(
             json.dumps(report, indent=1, ensure_ascii=False))

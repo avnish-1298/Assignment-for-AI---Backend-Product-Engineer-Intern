@@ -1,6 +1,8 @@
 """Tone of a text for one company: a word list, plus metrics that move up or down."""
 import re
 
+from app.intelligence.classify import AUTHORITY, OFFICIALS, REGULATOR
+
 GOOD_METRIC = (r"profits?|revenues?|sales|income|margins?|earnings|ebitda|turnover|shares?|"
                r"stock|demand|orders?|exports?|volumes?|prices|output|munafa|bikri|kamai")
 BAD_METRIC = (r"loss(?:es)?|costs?|expenses?|debts?|npas?|loans?|complaints?|defects?|"
@@ -8,15 +10,19 @@ BAD_METRIC = (r"loss(?:es)?|costs?|expenses?|debts?|npas?|loans?|complaints?|def
 UP = (r"rose|ris(?:e|es|en|ing)|up|jump\w*|gr[eo]w\w*|climb\w*|surg\w+|increas\w*|gain\w*|"
       r"higher|doubl\w+|tripl\w+|soar\w*|improv\w*|widen\w*|high|badh\w*|uchha?l\w*|record")
 DOWN = (r"f[ae]ll(?:s|en|ing)?|down|drop\w*|declin\w*|slip\w*|decreas\w*|lower|low|tumbl\w*|"
-        r"halv(?:ed|es)|sank|sink\w*|dip(?:s|ped)?|weaken\w*|crash\w*|shr[aiu]nk\w*|narrow\w*|slump\w*|plung\w*|plummet\w*|slid\w*|gir\w*|ghat\w*")
+        r"trimm?(?:ed|s)|reduc(?:ed|es|ing)|pared|cut|slash(?:ed|es)|halv(?:ed|es)|sank|sink\w*|dip(?:s|ped)?|weaken\w*|crash\w*|shr[aiu]nk\w*|narrow\w*|slump\w*|plung\w*|plummet\w*|slid\w*|gir\w*|ghat\w*")
 GOOD = (r"strong\w*|robust|healthy|boost\w*|growth|upgrad\w+|beat(?:s|ing)?|approv(?:al|ed|es)|"
         r"clearance|cleared|breakthrough|expan(?:d|ds|ded|sion)|milestone|mazboot\w*|behtar\w*|"
-        r"manzoori|profitable|praised?|award(?:s|ed)?|w[io]ns?")
+        r"manzoori|fayd[ae]|faayda|tarakki|safalta|reopen\w*|resum(?:e[sd]?|ing)|restored|profitable|praised?|award(?:s|ed)?|w[io]ns?")
 BAD = (r"weak\w*|kamzor\w*|loss(?:es)?|probes?|investigat\w+|lawsuits?|sued?|blow|setback|"
-       r"penalt(?:y|ies)|fine[ds]|fraud\w*|mislead\w*|overheat\w*|defect\w*|fault\w*|faulty|"
+       r"penalt(?:y|ies)|penalis\w+|fine[ds]|wiped|eroded|fraud\w*|mislead\w*|overheat\w*|defect\w*|fault\w*|faulty|"
        r"scrutiny|inquir(?:y|ies)|enquir(?:y|ies)|raid(?:s|ed)|accidents?|injur\w+|kill\w*|deaths?|halt\w*|stopped|shutdown|shut|downgrad\w+|default\w*|"
        r"strikes?|miss(?:es|ed)|lost|loses|cancel\w*|damag\w+|scandal|violat\w+|banned|ban|"
        r"suspend\w*|show-?\s?cause|warn(?:s|ed|ing)|allegations?|nuksan|kharab|girawat|"
+       r"stole|stolen|theft|robb\w+|loot\w*|burgl\w+|hack(?:ed|ers?)|breach\w*|cyber-?attack\w*|ransomware|"
+       r"outage|breakdown|disrupt\w*|collaps\w*|derail\w*|leak(?:s|ed|age)?|flood(?:ed|s)|evacuat\w+|"
+       r"shortages?|contaminat\w+|explosion|blast|explod\w+|insolven\w+|bankrupt\w*|jurmana|chori|hadsa|"
+       r"ghotala|mushkil\w*|pareshani\w*|"
        r"delay(?:s|ed)?|concerns?|crisis|resign(?:s|ed)|boycott\w*|refused|revoked")
 NEGATION = {"no", "not", "never", "without", "nahi", "nahin", "neither", "nor", "denied"}
 PENDING = {"seek", "seeks", "seeking", "await", "awaits", "awaiting", "pending", "applied",
@@ -31,7 +37,7 @@ RESOLVED = re.compile(
     r"overturn(?:s|ed)|cleared of|cut(?:s)?|reduc(?:es|ed)|fewer)\s+(?:\w+\s+){0,3}?"
     r"(?:(?:inquir|enquir|investigat|allegation|probe|lawsuit|case|penalt|fine|ban|charge|accident|"
     r"damage|defect|injur|death|delay)\w*(?:\s+and\s+)?)+", re.I)
-PREVENTED = re.compile(r"\b(?:avoid\w*|prevent\w*|against|fight\w*)\s+(?:\w+\s+)?\w+|"
+PREVENTED = re.compile(r"\b(?:avoid\w*|prevent\w*|(?<!ruled )against|fight\w*)\s+(?:\w+\s+)?\w+|"
                        r"\b\w+\s+(?:prevention|insurance|protection)\b", re.I)
 GO_AHEAD = re.compile(r"\bgreen light\b|\bgo-?ahead\b(?<!to go ahead)|\bthe nod\b", re.I)
 # "Ghata" is a noun (a loss) here, and a verb (fell) in "munafa ghata".
@@ -40,7 +46,28 @@ LOSS_NOUN = re.compile(r"\bghaat[ae]\b|(?<=\bka )ghata\b|(?<=\bke )ghate\b|(?<=\
                        r"(?= (?:hua|hui|uth\w*|jhel\w*|badh\w*|kam|mein|me)\b)", re.I)
 LESS = re.compile(r"\bkam (?:hua|hui|ho\w*)\b", re.I)
 
-BAD_PHRASE = re.compile(r"\b(?:in the red|under fire|a fine|in trouble|red flags?)\b", re.I)
+# Who acts on whom decides the tone, and so does what a result is measured against.
+PERIOD = r"(?:year|quarter|month|half|showing|performance|results?|season|week)"
+EXPECTED = r"(?:expectations?|estimates?|forecasts?|targets?|projections?|guidance)"
+STATE = rf"(?:{REGULATOR}|{AUTHORITY}|{OFFICIALS})"
+BAD_PHRASE = re.compile(
+    r"\b(?:in the red|under fire|a fine(?! \w*(?:year|start|show))|in trouble|red flags?|out of work)\b"
+    r"|\brul(?:ed|es|ing) against\b|\b(?:earned\b[^;.]{0,20}\bless|made less money)\b"
+    r"|\b(?:pay|pays|paid|slapped|imposed)\b[^;.]{0,40}\bfine\b"
+    rf"|\b{STATE}\b[^;.]{{0,40}}\b(?:question(?:ed|s)|summon\w*|search(?:ed|es)|seiz\w+|seal(?:ed|s)|"
+    r"reprimand\w*|rejected|(?:order(?:ed|s)|direct(?:ed|s)|instruct(?:ed|s)|told|barred|forbade) "
+    r"(?!\d)[\w\s]{0,45}\b(?:to|from))\b"
+    rf"|\b(?:worst|weakest|poorest|lowest)\s+(?:[\w-]+\s+){{0,2}}{PERIOD}\b"
+    rf"|\b(?:below|short of|under|behind|miss\w*)\s+(?:[\w']+\s+){{0,2}}{EXPECTED}\b"
+    rf"|\b(?:cut|cuts|lower(?:ed|s)|slash(?:ed|es)|trimm?(?:ed|s))\s+(?:its|the)\s+(?:[\w-]+\s+){{0,3}}{EXPECTED}\b",
+    re.I)
+GOOD_PHRASE = re.compile(
+    r"\bin the black\b|\bin favou?r of\b|\b(?:earned\b[^;.]{0,20}\bmore|made more money)\b"
+    r"|\b(?:return\w*|swung|back|turn\w*) (?:in)?to (?:a )?(?:\w+ )?profit\b"
+    rf"|\b{STATE}\b[^;.]{{0,20}}\b(?:allow|permit)(?:s|ed|ted)\b"
+    rf"|\b(?:best|strongest|highest)\s+(?:[\w-]+\s+){{0,2}}{PERIOD}\b"
+    rf"|\b(?:above|ahead of|exceed\w*|topp?(?:ed|s)|better than)\s+(?:[\w']+\s+){{0,2}}{EXPECTED}\b"
+    rf"|\b(?:rais(?:ed|es)|lift(?:ed|s))\s+(?:its|the)\s+(?:[\w-]+\s+){{0,3}}{EXPECTED}\b", re.I)
 
 WORD = re.compile(r"[\w'-]+")
 CLAUSE = re.compile(r"[,;:]|\b(?:but|while|whereas|however|although|though|and|par|lekin)\b",
@@ -59,7 +86,8 @@ def tone(text: str) -> set[int]:
     found = _tone(main)
     if not found and main != text:  # the background is the only thing with a tone
         found = _tone(text)
-    return found | good | ({-1} if BAD_PHRASE.search(text) else set())
+    return (found | good | ({-1} if BAD_PHRASE.search(text) else set())
+            | ({1} if GOOD_PHRASE.search(text) else set()))
 
 
 def _tone(text: str) -> set[int]:

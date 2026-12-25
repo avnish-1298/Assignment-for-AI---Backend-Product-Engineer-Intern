@@ -1,0 +1,138 @@
+{
+ "companies": [
+  {
+   "ticker": "VSDH",
+   "name": "Vasudha Grains",
+   "aliases": [
+    "Vasudha"
+   ]
+  },
+  {
+   "ticker": "ZPHR",
+   "name": "Zephyrine Airways",
+   "aliases": [
+    "Zephyrine"
+   ]
+  },
+  {
+   "ticker": "LOHT",
+   "name": "Lohit Breweries",
+   "aliases": [
+    "Lohit"
+   ]
+  },
+  {
+   "ticker": "CBLT",
+   "name": "Cobalt Lane Logistics",
+   "aliases": [
+    "Cobalt Lane"
+   ]
+  },
+  {
+   "ticker": "AMBJ",
+   "name": "Amberjack Tools",
+   "aliases": [
+    "Amberjack"
+   ]
+  },
+  {
+   "ticker": "CHTR",
+   "name": "Chitrakoot Films",
+   "aliases": [
+    "Chitrakoot"
+   ]
+  }
+ ],
+ "articles": [
+  {
+   "id": "h1",
+   "version": 1,
+   "status": "published",
+   "headline": "Vasudha profit up",
+   "body": "Vasudha Grains reported a net profit of 77 crore for the June quarter, up 12%.",
+   "source": "Morning Wire",
+   "published_at": "2026-09-01T09:00:00+05:30"
+  },
+  {
+   "id": "h2",
+   "version": 1,
+   "status": "published",
+   "headline": "Vasudha recalls flour",
+   "body": "Vasudha Grains recalled 6,000 packs of flour after metal shavings were found.",
+   "source": "Morning Wire",
+   "published_at": "2026-09-04T09:00:00+05:30"
+  },
+  {
+   "id": "h3",
+   "version": 1,
+   "status": "published",
+   "headline": "Vasudha wins order",
+   "body": "Vasudha Grains won an order worth 140 crore to supply rice to schools.",
+   "source": "Morning Wire",
+   "published_at": "2026-09-09T09:00:00+05:30"
+  },
+  {
+   "id": "h4",
+   "version": 1,
+   "status": "published",
+   "headline": "Zephyrine loss",
+   "body": "Zephyrine Airways reported a net loss of 95 crore for the June quarter.",
+   "source": "Morning Wire",
+   "published_at": "2026-09-02T09:00:00+05:30"
+  },
+  {
+   "id": "h5",
+   "version": 1,
+   "status": "published",
+   "headline": "Zephyrine layoffs",
+   "body": "Zephyrine Airways laid off 210 employees.",
+   "source": "Morning Wire",
+   "published_at": "2026-09-06T09:00:00+05:30"
+  },
+  {
+   "id": "h6",
+   "version": 1,
+   "status": "published",
+   "headline": "Lohit fire",
+   "body": "A fire broke out at a Lohit Breweries bottling plant in Guwahati.",
+   "source": "Morning Wire",
+   "published_at": "2026-09-03T09:00:00+05:30"
+  },
+  {
+   "id": "h7",
+   "version": 1,
+   "status": "published",
+   "headline": "Lohit approval",
+   "body": "The regulator approved a Lohit Breweries plant in Shillong.",
+   "source": "Morning Wire",
+   "published_at": "2026-09-12T09:00:00+05:30"
+  },
+  {
+   "id": "h8",
+   "version": 1,
+   "status": "published",
+   "headline": "Cobalt Lane acquisition",
+   "body": "Cobalt Lane Logistics acquired a trucking company for 55 crore.",
+   "source": "Morning Wire",
+   "published_at": "2026-09-05T09:00:00+05:30"
+  },
+  {
+   "id": "h9",
+   "version": 1,
+   "status": "published",
+   "headline": "Cobalt Lane probe",
+   "body": "The competition regulator opened an investigation into Cobalt Lane Logistics.",
+   "source": "Morning Wire",
+   "published_at": "2026-09-11T09:00:00+05:30"
+  },
+  {
+   "id": "h10",
+   "version": 1,
+   "status": "published",
+   "headline": "Amberjack order",
+   "body": "Amberjack Tools won an order worth 33 crore from a shipyard.",
+   "source": "Morning Wire",
+   "published_at": "2026-09-08T09:00:00+05:30"
+  }
+ ]
+}

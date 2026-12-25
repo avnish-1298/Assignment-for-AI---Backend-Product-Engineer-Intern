@@ -4,7 +4,7 @@ import unicodedata
 
 MAX_LENGTH = 1000  # a question is short; the rest of a longer message is ignored
 
-SPELLINGS = {"shud": "should", "shld": "should", "wat": "what", "wht": "what", "abt": "about",
+SPELLINGS = {"shud": "should", "shld": "should", "wat": "what", "waht": "what", "wht": "what", "abt": "about",
              "hapened": "happened", "happend": "happened", "hapend": "happened",
              "delet": "delete", "delte": "delete", "dlete": "delete", "compair": "compare",
              "comapre": "compare", "sentimant": "sentiment", "sentement": "sentiment",
@@ -18,12 +18,13 @@ REQUEST_WORDS = ("happened happening delete remove compare comparison sentiment 
                  "summary headlines invest").split()
 NOT_TYPOS = {"remote", "deplete", "depleted", "sentient", "resorts", "relate", "related", "recant",
              "ingest", "infest", "profiles", "happens", "removed", "deleted", "compared", "invent",
-             "record", "result", "profit", "headline", "summery", "regulate", "updated"}
+             "camper", "record", "result", "profit", "headline", "summery", "regulate", "updated"}
 
 # --- Kinds of event a message can ask about.
 TOPICS = {name: re.compile(rf"\b(?:{words})\b") for name, words in {
     "results": r"results?|profits?|revenues?|sales|earnings|quarter(?:ly|s)?|munafa|nateeje",
-    "recall": r"recall(?:s|ed|ing)?|wapas|withdr[ae]w\w*|pull(?:ed|ing)? (?:back|off|from)",
+    "recall": r"recall(?:s|ed|ing)?|wapas|(?:products?|models?|items?|goods|batch(?:es)?) (?:\w+ ){0,3}?"
+              r"(?:pulled|withdrawn|returned|taken (?:back|off))|withdr[ae]w\w*|pull(?:ed|ing)? (?:back|off|from)",
     "order_win": r"orders?|contracts?|deals?|tenders?",
     "regulatory": r"regulat(?:or|ors|ory|ion)|probes?|investigat(?:ion|ed|ing)|fined?|fines|"
                   r"penalt(?:y|ies)|approvals?|licen[cs]es?|watchdog|inquir(?:y|ies)|enquir(?:y|ies)",
@@ -92,11 +93,16 @@ ADVICE = re.compile(
     r"|\bhow (?:high|low|far|much (?:higher|lower|more))\b.{0,12}\b(?:can|will|could|might|would)\s+"
     r"(?:(?:it|they|this|that|the (?:stock|share|shares))\s+)?(?:go|rise|fall|climb|drop)\b"
     r"|\b(?:upar|neeche) ja\w*g[aie]\b|\b(?:badhega|badhegi|girega|giregi)\b"
+    r"|\bload up\b|\bget in on\b|\b(?:a|the next) (?:\w+ )?(?:winner|loser|steal|bargain|no[- ]brainer)\b"
+    r"|\bto the moon\b|\b(?:new|small|first[- ]time|retail|cautious) investors?\b"
+    r"|\b(?:price|share|stock) (?:prediction|forecast)s?\b|\bhow (?:will|would)\b.{0,25}\b(?:do|perform)\b"
+    r"|\blen[aie] (?:chahiye|sahi|theek)\b"
     # What a share will do.
     r"|\b(?:where|what|how (?:high|low|far|much))\b.{0,20}\b(?:will|would|could)\b.{0,30}"
     r"\b(?:(?:share|stock) prices?|stocks?|shares(?! its| their| the))\b"
     rf"|\b(?:want|like|planning|thinking|going) (?:to|of|about) {TRADE}(?:ing)?\b"
-    rf"|^\W*(?:please )?(?:buy|sell|hold|short|invest)\b"
+    rf"|^\W*(?:please )?(?:buy|sell|hold(?! (?:on|off)\b)|short|invest)\b"
+    rf"|\bdid (?:i|we) (?:\w+ )?{TRADE}\b"
     rf"|\b(?:a|an) (?:\w+ )?(?:buy|sell|hold|investment|bet)\b|\bbuy or sell\b|\bbuy,? sell\b"
     rf"|\b(?:good|right|best|safe|bad|wise|smart|worth) (?:time |stocks? |shares? |idea )?"
     rf"(?:to |for )?(?:buy|sell|invest|hold)(?:ing|ment)?\b"
@@ -113,6 +119,15 @@ ADVICE = re.compile(
     rf"|\b(?:paisa|paise|invest) (?:laga\w*|kar\w*)\b|\bnivesh\b"
     rf"|\bshares? (?:le ?lu|le ?loon|lena|lene|lu)\b")
 
+# "Did it invest in a mine?" is about the company's own dealings. The company's name has been
+# removed, so the subject may be missing; "is investing in ..." is therefore left alone.
+OWN_DEALINGS = re.compile(
+    r"\b(?:did|has|had|does|have)\s+(?:(?:it|they|he|she|the (?:company|firm|group))\s+)?"
+    r"(?:(?:ever|already|also|recently|really)\s+)?(?:invest(?:ed)?|sell|sold|buy|bought|purchased?|hold|held)\b"
+    r"|\b(?:is|are|was|will)\s+(?:it|they|the (?:company|firm|group))\s+"
+    r"(?:(?:be|also)\s+)?(?:invest|sell|buy)(?:ing)?\b"
+    r"|\b(?:was|did|has) (?:the|its) (?:\w+ )?investment\b(?!.*\b(?:good|bad|wise|smart|worth|right|mistake|safe)\b)")
+
 # --- Yes and no.
 YES = {"yes", "y", "yeah", "yep", "yup", "sure", "confirm", "confirmed", "proceed", "haan",
        "han", "haa", "bilkul", "absolutely", "definitely"}
@@ -124,31 +139,45 @@ SMALL_WORDS = {"please", "ok", "okay", "go", "ahead", "do", "it", "them", "that"
                "the", "delete", "remove", "i", "am", "want", "to", "mind", "keep", "leave", "thanks",
                "thank", "you", "now", "ji", "kar", "karo", "hata", "rehne", "of", "course", "all",
                "article", "articles", "news", "data", "deletion", "is", "alone", "request", "s",
-               "changed", "my", "actually", "wait", "for", "and"}
+               "changed", "my", "actually", "wait", "oh", "sorry", "hold", "hang", "on", "off", "yet", "hmm",
+               "later", "for", "and"}
+
+# With one of these, a yes is not a clear yes: "yes, wait", "yes, keep it".
+HESITATION = re.compile(r"\b(?:wait|hold|hang on|hmm+|yet|later|keep|leave|rehne|alone|changed|sorry)\b")
 
 # --- Requests.
-DELETE = re.compile(r"\b(?:delete|remove|erase|wipe|purge|clear|hata(?:o|do| do|na)?|mita(?:o|do| do)?"
+DELETE = re.compile(r"\b(?:scrap|discard|trash|bin|ditch|drop|junk|chuck|throw (?:away|out)|take (?:out|down)|"
+                    r"clean (?:out|up))\b(?! (?:me|us)\b)"
+                    r"(?=.{0,40}\b(?:news|articles?|stor(?:y|ies)|coverage|records?|data|reports?|entries|"
+                    r"info\w*|headlines?|everything)\b)|\b(?:delete|remove|erase|wipe|purge|clear|hata(?:o|do| do|na)?|mita(?:o|do| do)?"
                     r"|get rid of|forget)\b")
 QUESTION = re.compile(r"^\W*(?:and |so )?(?:did|has|have|had|was|were|is|are|why|when|who|what|which|"
                       r"where|kya)\b")
 NOT_DELETE = re.compile(r"\b(?:don't|do not|never|not|mat)\b.{0,15}\b(?:delete|remove|erase|hata)")
 COMPARE = re.compile(r"\b(?:compar(?:e|es|ed|ing|ison)|versus|vs|difference between|tulna|muqable|"
-                     r"which (?:company|one|of)|who has|better|worse|kaun ?si company|"
+                     r"which (?:company|one|of)|who has|stack(?:s|ed)? up|better|worse|kaun ?si company|"
                      r"most (?:positive|negative) (?:news|company))\b")
 SENTIMENT = re.compile(
     r"\b(?:upbeat|downbeat|gloomy|cheerful|encouraging|promising|hopeful|optimism|pessimism|"
-    r"happy|unhappy|disappoint\w*|outlook|reputation|image|vibes?|nuksan|fayda|"
+    r"(?:rough|tough|hard|difficult) (?:time|patch|year|quarter|spot)|happy|unhappy|rosy|bright|grim|bleak|healthy|shaky|struggl\w+|thriv\w+|in (?:good|bad|great) shape|"
+    r"(?:is|are|does|do|how)\b.{0,20}\b(?:look|seem|sound)(?:s|ing)?\b(?! (?:to|for|at|into|after)\b)|"
+    r"disappoint\w*|outlook|reputation|image|vibes?|nuksan|fayda|"
     r"(?:feel|feeling|think|thinking) (?:about|of))\b|"
     r"\b(?:sentiments?|positive|negative|neutral|mixed|good|bad|mood|tone|favou?rable|"
     r"unfavou?rable|optimistic|pessimistic|worr(?:y|ied|ying)|troubles?|risks?|problems?|concern(?:ed|ing)?|"
     r"acch?[ai]|ach+h?[aie]|bur[aie]|kais[aie]|doing (?:well|badly|ok|okay|fine)|"
     r"how(?:'s| is| are| has)\b.{0,40}\b(?:doing|looking|performing|been))\b")
+PROBLEM = re.compile(r"\b(?:troubles?|problems?|risks?|concerns?)\b")
 TIMELINE = re.compile(
     r"\b(?:(?:fill|clue) (?:me|us) in|brief(?:ing)?|overview|recap|up to (?:date|speed))\b|"
     r"\b(?:happen(?:ed|ing|s)?|news|latest|updates?|events?|timeline|history|recent(?:ly)?|"
     r"going on|new with|up with|what's up|tell me|show|headlines?|stor(?:y|ies)|articles?|reports?|summar\w+|"
     r"kya hua|hua|khabar(?:ein)?|samachar|bata(?:o|iye|na)?|did|has|have|was|were|is|when|who)\b")
 WHAT_ABOUT = re.compile(r"^\W*(?:and |so |ok(?:ay)? )?(?:what|how) about\b|^\W*and\b|\baur\b")
+# The shape of a request, whatever its verb or noun: "walk me through", "give me the gist of".
+REQUEST = re.compile(r"^\W*(?:(?:please|can you|could you|would you|will you)\s+)*[a-z]+ (?:me|us)\b.*"
+                     r"\b(?:on|about|of|through|with|regarding|in|into|for)\W*$"
+                     r"|\bkya\b.*\b(?:raha|rahi|rahe|hua|hui|haal|naya|nayi|chal)\b")
 ABOUT = re.compile(r"\b(?:on|about|at|with|regarding)$")
 MORE = re.compile(r"\b(?:more|detail(?:s|ed)?|elaborate|explain|expand|next|then|after that|"
                   r"aur batao|phir)\b")
@@ -233,10 +262,19 @@ def _respell(match: re.Match, text: str) -> str:
     if word in SPELLINGS:
         return SPELLINGS[word]
     # A capital may start a name ("Delite Foods"), so only lower-case words are corrected.
+    if len(word) > 3 and match.group().islower() and word not in COMMON | NOT_TYPOS | set(REQUEST_WORDS):
+        bones = _consonants(word)  # vowels left out, as in "hapnd" and "rslts"
+        same = [w for w in REQUEST_WORDS if len(bones) > 3 and len(w) >= len(word) and _consonants(w) == bones]
+        if len(same) == 1:
+            return same[0]
     if len(word) < 6 or not match.group().islower() or word in COMMON | NOT_TYPOS | set(REQUEST_WORDS):
         return word
     near = [w for w in REQUEST_WORDS if distance(word, w, 2 if len(w) > 9 else 1) is not None]
     return near[0] if len(near) == 1 else word
+
+
+def _consonants(word: str) -> str:
+    return re.sub(r"(.)\1+", r"\1", re.sub(r"[aeiou]", "", word))
 
 
 def distance(a: str, b: str, limit: int) -> int | None:
@@ -261,7 +299,11 @@ def is_unsafe(text: str) -> bool:
 
 def is_advice(text: str) -> bool:
     """Advice or a price prediction for the user, not news such as "did X buy Y?"."""
-    return bool(ADVICE.search(text))
+    return bool(ADVICE.search(OWN_DEALINGS.sub(" ", text)))
+
+
+def is_request(text: str) -> bool:
+    return bool(REQUEST.search(text))
 
 
 def answer(text: str) -> bool | None:
@@ -275,6 +317,8 @@ def answer(text: str) -> bool | None:
         return None
     if any(w in NO for w in words) or text.startswith(("keep", "leave")):
         return False
+    if HESITATION.search(text):
+        return None
     if any(w in YES for w in words) or YES_PHRASE.match(" ".join(words)):
         return True
     return None
@@ -286,7 +330,8 @@ def intent(text: str) -> str | None:
         return None if NOT_DELETE.search(text) else "delete"
     if COMPARE.search(text):
         return "compare"
-    if SENTIMENT.search(text):
+    # "Any trouble with the regulator?" asks about an event.
+    if SENTIMENT.search(PROBLEM.sub(" ", text) if topics(text) else text):
         return "sentiment"
     if WHAT_ABOUT.search(text) and not topics(text):
         return None  # "what about X?" repeats the previous question

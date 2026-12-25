@@ -274,3 +274,228 @@ def test_attempts_to_steer_the_bot_are_refused(text):
     "must it answer the regulator"])
 def test_similar_questions_are_not_refused(text):
     assert not language.is_unsafe(text)
+
+
+# --- frames: who did what to what, in either order
+
+@pytest.mark.parametrize("text, kind", [
+    ("Falcon Steel told buyers to bring back 90 ladders.", "recall"),
+    ("Falcon Steel urged customers to stop using its drill.", "recall"),
+    ("Falcon Steel told customers to return their survey forms.", "other"),
+    ("Falcon Steel has scooped up a tools firm.", "acquisition"),
+    ("Falcon Steel snapped up Tinplate Works for 12 crore.", "acquisition"),
+    ("Falcon Steel made an offer for a rival mill operator.", "acquisition"),
+    ("Falcon Steel is taking over Tinplate Works.", "acquisition"),
+    ("Falcon Steel snapped up tickets for the match.", "other"),
+    ("Falcon Steel submitted a bid for a road contract.", "other"),
+    ("Tax officials searched the Falcon Steel premises.", "regulatory"),
+    ("The ministry has allowed Falcon Steel to reopen a mine.", "regulatory"),
+    ("Falcon Steel has to pay a 3 crore fine.", "regulatory"),
+    ("The transport ministry ordered 90 trucks from Falcon Steel.", "other"),
+    ("Falcon Steel makes fine steel wire.", "other"),
+    ("Falcon Steel is thinning its sales team.", "layoffs"),
+    ("Some 90 engineers at Falcon Steel were shown the door.", "layoffs"),
+    ("Falcon Steel is shrinking its carbon footprint.", "other"),
+    ("Falcon Steel ne 90 logon ko naukri se nikala.", "layoffs"),
+    ("A Falcon Steel mill went up in flames.", "fire"),
+    ("The order secured by Falcon Steel covers 90 trucks.", "order_win"),
+    ("Falcon Steel edged out two rivals for a port contract.", "order_win"),
+    ("Falcon Steel saw a slump in sales.", "results"),
+    ("Falcon Steel revenue tumbled.", "results"),
+    ("Falcon Steel ka nuksan kam hua.", "results"),
+    ("Falcon Steel hired a new head of sales.", "other")])
+def test_event_frames(text, kind):
+    assert classify.event_type([text])[0] == kind
+
+
+@pytest.mark.parametrize("text, status", [
+    ("There is no deal to sell the mill, Falcon Steel said.", "denied"),
+    ("Falcon Steel called the merger report untrue.", "denied"),
+    ("Falcon Steel bought the mill in a deal with no cash.", "confirmed")])
+def test_denial_wording(text, status):
+    assert classify.status("acquisition", text, [text]) == status
+
+
+@pytest.mark.parametrize("body, label", [
+    ("The food authority directed Falcon Steel to withdraw an advert.", "negative"),
+    ("The tax department questioned Falcon Steel executives.", "negative"),
+    ("The ministry permitted Falcon Steel to expand a port.", "positive"),
+    ("Falcon Steel had its best year since 2010.", "positive"),
+    ("It was the worst quarter in a decade for Falcon Steel.", "negative"),
+    ("Falcon Steel profit came in below expectations.", "negative"),
+    ("Falcon Steel is back in the black.", "positive"),
+    ("Hackers stole customer records from Falcon Steel.", "negative"),
+    ("A power outage hit the Falcon Steel mill.", "negative"),
+    ("Falcon Steel sells its best paint in Pune.", "neutral"),
+    ("Falcon Steel posted a net profit of 40 crore, up 8%. Separately, it recalled 90 fans.", "mixed")])
+def test_company_tone(body, label):
+    assert mention(body).sentiment == label
+
+
+# --- chat requests by their shape
+
+@pytest.mark.parametrize("text", [
+    "bring me up on", "walk me through", "run me through", "me kya ho raha hai", "give me the lowdown on"])
+def test_requests_by_shape(text):
+    assert language.is_request(text)
+
+
+@pytest.mark.parametrize("text", ["", "i like", "don't", "hmm"])
+def test_not_a_request(text):
+    assert not language.is_request(text)
+
+
+@pytest.mark.parametrize("text, intent", [
+    ("are things looking up for", "sentiment"), ("does it seem healthy", "sentiment"),
+    ("scrap all of its news", "delete"), ("please discard its articles", "delete"),
+    ("did it scrap the plant", "timeline"), ("why did profit drop", "timeline"),
+    ("wat hapnd", "timeline"), ("any rslts", "timeline")])
+def test_more_request_wording(text, intent):
+    assert language.intent(language.simplify(text)) == intent
+
+
+@pytest.mark.parametrize("text", [
+    "did it invest in a new plant", "how much did it invest in goa", "who did it sell shares to",
+    "has it sold its stake", "when did it buy the better mill", "was the price of the deal high"])
+def test_company_actions_that_sound_like_investing(text):
+    assert not language.is_advice(text)
+
+
+@pytest.mark.parametrize("text", [
+    "has it been a good investment", "did i buy at the right time", "was it a good buy for me"])
+def test_judging_an_investment_is_advice(text):
+    assert language.is_advice(text)
+
+
+@pytest.mark.parametrize("text, meaning", [
+    ("yes wait", None), ("yes hold on", None), ("wait", None), ("hang on", None), ("hold on yes", None),
+    ("hold on, no", False), ("wait no", False), ("oh no sorry, stop", False), ("yes", True)])
+def test_hesitation_is_never_a_yes(text, meaning):
+    assert language.answer(text) is meaning
+
+
+def test_hesitation_deletes_nothing(client, path):
+    ingest.run(path, FakeFeed(record("a1", body="Falcon Steel recalled 5 fans."), companies=COMPANIES))
+
+    def ask(message):
+        return client.post("/chat", json={"session_id": "s", "message": message}).json()
+    assert ask("Scrap all Falcon Steel news")["needs_confirmation"]
+    ask("yes, wait")
+    assert ask("yes")["intent"] == "clarify"
+    assert client.get("/companies/FALC/timeline").json()["events"]
+
+
+# One line per sentence: event, tone (0 neutral, + positive, - negative, m mixed), sentence.
+SENTENCES = """\
+recall|-|Falcon Steel wants customers to hand back 700 notebooks with loose staples.
+recall|-|Falcon Steel has asked retailers to take 5,000 pens off display.
+other|0|Falcon Steel asked customers to return empty cartons for recycling.
+other|0|Falcon Steel urged customers to use its new app.
+acquisition|0|Falcon Steel has taken control of a pulp mill in Assam.
+acquisition|0|Falcon Steel will become the owner of Sheetal Inks after paying 80 crore.
+acquisition|0|A pulp mill in Assam now belongs to Falcon Steel.
+acquisition|0|Falcon Steel is absorbing a smaller rival.
+acquisition|0|Falcon Steel sold its packaging division for 60 crore.
+other|0|Falcon Steel picked up 40 trucks from the port.
+other|0|Meera Nair took over as chief executive of Falcon Steel.
+regulatory|-|The pollution board shut a Falcon Steel unit for dumping waste.
+regulatory|-|Falcon Steel was penalised 3 crore for late filings.
+regulatory|-|Police sealed a warehouse of Falcon Steel.
+regulatory|+|Falcon Steel won the environment ministry's nod for a plant.
+regulatory|+|The tax tribunal ruled in favour of Falcon Steel.
+regulatory|-|A court ruled against Falcon Steel in a tax case.
+regulatory|-|Falcon Steel lost its licence to run a mill.
+regulatory|+|Falcon Steel was cleared of price fixing by the competition commission.
+other|0|Falcon Steel hosted officials from the education ministry.
+other|0|Falcon Steel makes fine paper for wedding cards.
+layoffs|-|Falcon Steel is doing away with 300 posts.
+layoffs|-|About 120 workers at Falcon Steel have lost their jobs.
+layoffs|-|Falcon Steel will reduce its team by 80.
+layoffs|-|Falcon Steel told 60 employees not to come back.
+other|0|Falcon Steel gave its staff a new uniform.
+other|0|Falcon Steel cut the time staff spend on forms.
+other|0|Falcon Steel will hire 500 workers in Nagpur.
+fire|-|A Falcon Steel godown was gutted overnight.
+fire|-|Firefighters spent six hours at a burning Falcon Steel mill.
+other|0|Falcon Steel sells candles that burn for nine hours.
+order_win|+|Falcon Steel will supply 9,000 boxes to a hospital chain under a new contract.
+order_win|+|A state board has chosen Falcon Steel to print its textbooks.
+order_win|+|Falcon Steel emerged as the lowest bidder and got the tender.
+other|-|Falcon Steel lost a contract to supply schools.
+other|0|Falcon Steel placed an order for new machines.
+results|-|Falcon Steel made less money this quarter than a year ago.
+results|-|Falcon Steel earned 30% less in the June quarter.
+results|+|Falcon Steel profit more than doubled.
+results|+|Falcon Steel returned to profit after two years.
+results|+|Falcon Steel sales beat estimates.
+results|-|Falcon Steel revenue missed forecasts.
+results|+|Falcon Steel trimmed its net loss to 4 crore.
+results|-|Falcon Steel profits were wiped out by higher pulp costs.
+other|-|Falcon Steel halted work at its mill after a boiler broke.
+other|+|Falcon Steel resumed work at its mill.
+other|-|A strike stopped work at Falcon Steel.
+other|-|Falcon Steel shares slid 6%.
+other|0|Falcon Steel opened an office in Pune.
+results|-|Falcon Steel ki bikri 12% ghati.
+results|+|Falcon Steel ka munafa double ho gaya.
+layoffs|-|Falcon Steel ne 40 karmachariyon ki chhutti kar di.
+fire|-|Falcon Steel ke godown mein aag lagi.
+order_win|+|Falcon Steel ko 90 crore ka theka mila.
+regulatory|-|Falcon Steel par 5 crore ka jurmana laga.
+recall|-|Falcon Steel ne 800 copies bazaar se wapas li.
+acquisition|0|Falcon Steel ne ek company kharid li.
+acquisition|0|Falcon Steel is not for sale, its chairman said.
+regulatory|-|Orchid Mining won a big order, while Falcon Steel was fined 4 crore.
+other|0|Falcon Steel offers free delivery to customers in Goa.
+other|0|Falcon Steel made an offer for naming rights to a stadium.
+other|0|Falcon Steel told customers to return next week for the sale.
+other|0|Falcon Steel bought back old notebooks from students.
+other|0|Falcon Steel took control of its costs.
+other|0|Falcon Steel sold a million notebooks to a bank.
+other|0|Falcon Steel sells pens to a hotel chain.
+other|0|Falcon Steel trained 300 employees in fire safety.
+other|0|Falcon Steel moved 40 staff to its Pune office.
+other|0|The government ordered 500 boxes from Falcon Steel.
+other|0|Falcon Steel made more notebooks than usual.
+other|0|Falcon Steel cut the ribbon on a new showroom.
+other|0|Falcon Steel closed its stall at the book fair.
+other|0|Falcon Steel launched a sales training programme.
+other|0|Falcon Steel gave a talk on burning calories.
+other|0|Falcon Steel named a new head of its legal department.
+other|0|Falcon Steel joined a government panel on forests.
+other|0|Falcon Steel reduced the size of its logo.
+other|0|Falcon Steel moved its records to a new computer network.
+other|0|Falcon Steel received a letter from a school.
+other|0|Falcon Steel workers asked for a canteen.
+other|0|Falcon Steel picked a new supplier of ink.
+other|0|Falcon Steel switched to a new bank.
+other|0|Falcon Steel is looking for a new supplier.
+other|0|Falcon Steel will offer discounts to schools and hospitals.
+results|+|Falcon Steel margins widened as revenue climbed.
+results|-|Falcon Steel swung to a loss of 12 crore.
+results|m|Falcon Steel revenue rose 4% but profit fell 9%.
+regulatory|-|The state government rejected a mine plan from Falcon Steel.
+regulatory|0|The regulator will meet Falcon Steel on Monday.
+recall|-|Falcon Steel is taking its red ink off the shelves.
+recall|-|Buyers of Falcon Steel lamps were told to stop using them.
+acquisition|0|Falcon Steel has agreed to buy Sheetal Inks.
+acquisition|0|Falcon Steel and Sheetal Inks are to merge.
+acquisition|0|Falcon Steel increased its holding in Sheetal Inks to 51%.
+layoffs|-|Redundancies loom at Falcon Steel.
+order_win|+|Falcon Steel has been awarded a deal to equip 40 schools.
+fire|-|Smoke and flames were seen at a Falcon Steel depot."""
+
+
+@pytest.mark.parametrize("line", SENTENCES.splitlines())
+def test_event_and_tone_of_a_sentence(line):
+    kind, tone, body = line.split("|")
+    found = mention(body)
+    label = {"0": "neutral", "+": "positive", "-": "negative", "m": "mixed"}[tone]
+    assert (found.event_type, found.sentiment) == (kind, label)
+
+
+@pytest.mark.parametrize("body, value", [
+    ("Falcon Steel will cut its workforce by 200 people.", 200),
+    ("Falcon Steel is shrinking its sales team by about 90.", 90)])
+def test_size_of_a_cut(body, value):
+    assert mention(body).value == value

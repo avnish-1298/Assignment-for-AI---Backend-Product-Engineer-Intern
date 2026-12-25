@@ -10,7 +10,8 @@ from app.intelligence.text import Span, is_instruction, sentences
 # before the next name, since it also joins ordinary words ("supply and service deal").
 STRONG_JOIN = re.compile(r";|\b(?:while|whereas|but|however)\b", re.I)
 WEAK_JOIN = re.compile(r"(?:,\s*(?:and\s+|as\s+)?|\s(?:and|as)\s+)(?:\w+\s+)?$", re.I)
-NEW_TOPIC = re.compile(r"^\W*(?:separately|meanwhile|elsewhere|in other news)\b", re.I)
+NEW_TOPIC = re.compile(r"^\W*(?:separately|meanwhile|elsewhere|in other news)\b"
+                       r"(?!,? (?:it|the (?:company|firm|group))\b)", re.I)
 # The other side of an order: "won an order from X", "X awarded a contract to Y".
 AWARDS = re.compile(r"\s*(?:has |have )?awarded\b.*\bto\s+$", re.I)
 CUSTOMER = re.compile(r"\b(?:from|with)\s+(?:\w+\s+){0,2}$", re.I)
@@ -163,8 +164,10 @@ def _sentiment(kind: str, status: str, own: list[Part], texts: list[str], event:
     if status == "denied":  # nothing happened, whatever words the denial repeats
         return "neutral", texts[event]
     tones = [sentiment.tone(text) for text in texts]
-    if kind in sentiment.BASE:
-        tones[event] = tones[event] | {sentiment.BASE[kind]}
+    for i, text in enumerate(texts):  # a second event in the article counts as well
+        its_kind = kind if i == event else classify.event_type([text], background_too=False)[0]
+        if its_kind in sentiment.BASE and (i == event or classify.status(its_kind, text, [text]) != "denied"):
+            tones[i] = tones[i] | {sentiment.BASE[its_kind]}
     overall = set().union(*tones)
     if not overall:
         return "neutral", texts[event]
