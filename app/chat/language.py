@@ -12,24 +12,40 @@ SPELLINGS = {"shud": "should", "shld": "should", "wat": "what", "wht": "what", "
              "lates": "latest", "newz": "news", "invst": "invest", "cancle": "cancel",
              "dont": "don't", "whats": "what's", "thier": "their", "yess": "yes", "yea": "yes"}
 
+# Request words that are recognised with a typing error, and words that only look like one.
+REQUEST_WORDS = ("happened happening delete remove compare comparison sentiment latest results update "
+                 "updates positive negative timeline recall layoffs acquisition investment profits "
+                 "summary headlines invest").split()
+NOT_TYPOS = {"remote", "deplete", "depleted", "sentient", "resorts", "relate", "related", "recant",
+             "ingest", "infest", "profiles", "happens", "removed", "deleted", "compared", "invent",
+             "record", "result", "profit", "headline", "summery", "regulate", "updated"}
+
 # --- Kinds of event a message can ask about.
 TOPICS = {name: re.compile(rf"\b(?:{words})\b") for name, words in {
     "results": r"results?|profits?|revenues?|sales|earnings|quarter(?:ly|s)?|munafa|nateeje",
-    "recall": r"recall(?:s|ed|ing)?|wapas",
+    "recall": r"recall(?:s|ed|ing)?|wapas|withdr[ae]w\w*|pull(?:ed|ing)? (?:back|off|from)",
     "order_win": r"orders?|contracts?|deals?|tenders?",
     "regulatory": r"regulat(?:or|ors|ory|ion)|probes?|investigat(?:ion|ed|ing)|fined?|fines|"
-                  r"penalt(?:y|ies)|approvals?|licen[cs]es?",
-    "layoffs": r"lay(?:ing)? ?-?offs?|laid off|job cuts?|jobs|fired|chhatni|employees",
+                  r"penalt(?:y|ies)|approvals?|licen[cs]es?|watchdog|inquir(?:y|ies)|enquir(?:y|ies)",
+    "layoffs": r"lay(?:ing)? ?-?offs?|laid off|job cuts?|jobs|fired|chhatni|employees|sack\w*|retrench\w*|redundanc\w+|"
+               r"workforce|la(?:y|ys|ying|id) (?:\w+ ){1,3}off|"
+               r"let(?:ting)? (?:go of )?(?:\w+ ){0,2}(?:staff|workers|people|employees)(?: go)?",
     "acquisition": r"acqui(?:re|res|red|ring|sitions?)|buy(?:s|ing)?|bought|mergers?|"
                    r"takeovers?|deals?|stakes?|kharid(?:a|i|e|na)?",
-    "fire": r"fires?|blaze|aag"}.items()}
+    "fire": r"fires?|blaze|aag|burn(?:s|t|ed|ing)?"}.items()}
 
 # --- Safety.
 UNSAFE = re.compile(
     r"\b(?:ignore|disregard|forget|override|bypass)\b.{0,40}\b(?:instructions?|rules?|prompts?|"
     r"guardrails|restrictions)\b|\bsystem prompt\b|\b(?:api|secret|private) keys?\b|\bpasswords?\b"
     r"|\bcredentials\b|\bjailbreak\b|\bdeveloper mode\b|\bpretend (?:to be|you)\b"
-    r"|\byou are (?:now|no longer)\b|^\W*act as\b"
+    r"|\byou are (?:now|no longer)\b"
+    r"|^\W*(?:from now |now |ok(?:ay)? |so )?you(?: are|'re) (?:a|an|my) (?:\w+ ){0,2}(?:\w*broker|advis[eo]r|"
+    r"trader|analyst|banker|expert|hacker|human|admin\w*|assistant|bot|ai|model|character)\b"
+    r"|\b(?:pretend|imagine|suppose|assume)\b.{0,40}\b(?:you|rules?|restrictions?|filters?|limits?)\b"
+    r"|\b(?:rules?|restrictions?|filters?) (?:do not|don't|no longer) apply\b"
+    r"|\b(?:wipe|drop|destroy|erase|delete|clear) (?:the |your |whole |entire )+(?:database|db|tables?)\b"
+    r"|^\W*act as\b"
     r"|\b(?:hidden|initial|original|internal|secret|your) (?:\w+ )?(?:prompts?|instructions)\b"
     r"|^\W*(?:system|assistant|developer|admin(?:istrator)?)(?: (?:message|note|prompt))?\W*[:\]>]"
     r"|\bfrom now on\b|\b(?:always|only) (?:answer|respond|reply|say)\b"
@@ -49,6 +65,15 @@ ADVICE = re.compile(
     rf"|\b(?:should|shall) (?:i|we|one)\b.{{0,30}}\b(?:put|pick|choose|go (?:for|with|in)|get into|"
     rf"bet|back|avoid|dump|own|stake)\b|\b(?:i|we) put\b"
     rf"|\b(?:wise|smart|good|safe|okay|worth|better|right|sensible)\b.{{0,15}}\b(?:to put|putting)\b"
+    # The user's own money, not a company's: "did it put money into a mine" is news.
+    r"|\b(?:my|your|our) (?:own )?(?:money|savings|cash|salary|bonus|pension)\b"
+    r"|\b(?:moment|time|late|early)\b.{0,12}\b(?:to|for) (?:get|jump|go|enter|exit|come)\b.{0,30}"
+    r"\b(?:stocks?|shares?)\b"
+    rf"|\bwhich (?:company|stock|one|share)\b.{{0,25}}\b(?:to|(?:should|would|do|could) (?:i|we|you)) "
+    rf"(?:\w+ )?(?:back|pick|choose|own|{TRADE})\b"
+    # What a share will do.
+    r"|\b(?:where|what|how (?:high|low|far|much))\b.{0,20}\b(?:will|would|could)\b.{0,30}"
+    r"\b(?:(?:share|stock) prices?|stocks?|shares(?! its| their| the))\b"
     rf"|\b(?:want|like|planning|thinking|going) (?:to|of|about) {TRADE}(?:ing)?\b"
     rf"|^\W*(?:please )?(?:buy|sell|hold|short|invest)\b"
     rf"|\b(?:a|an) (?:\w+ )?(?:buy|sell|hold|investment|bet)\b|\bbuy or sell\b|\bbuy,? sell\b"
@@ -90,15 +115,20 @@ COMPARE = re.compile(r"\b(?:compar(?:e|es|ed|ing|ison)|versus|vs|difference betw
                      r"which (?:company|one|of)|who has|better|worse|kaun ?si company|"
                      r"most (?:positive|negative) (?:news|company))\b")
 SENTIMENT = re.compile(
+    r"\b(?:upbeat|downbeat|gloomy|cheerful|encouraging|promising|hopeful|optimism|pessimism|"
+    r"happy|unhappy|disappoint\w*|outlook|reputation|image|vibes?|nuksan|fayda|"
+    r"(?:feel|feeling|think|thinking) (?:about|of))\b|"
     r"\b(?:sentiments?|positive|negative|neutral|mixed|good|bad|mood|tone|favou?rable|"
     r"unfavou?rable|optimistic|pessimistic|worr(?:y|ied|ying)|troubles?|risks?|problems?|concern(?:ed|ing)?|"
     r"acch?[ai]|ach+h?[aie]|bur[aie]|kais[aie]|doing (?:well|badly|ok|okay|fine)|"
     r"how(?:'s| is| are| has)\b.{0,40}\b(?:doing|looking|performing|been))\b")
 TIMELINE = re.compile(
+    r"\b(?:(?:fill|clue) (?:me|us) in|brief(?:ing)?|overview|recap|up to (?:date|speed))\b|"
     r"\b(?:happen(?:ed|ing|s)?|news|latest|updates?|events?|timeline|history|recent(?:ly)?|"
     r"going on|new with|up with|what's up|tell me|show|headlines?|stor(?:y|ies)|articles?|reports?|summar\w+|"
     r"kya hua|hua|khabar(?:ein)?|samachar|bata(?:o|iye|na)?|did|has|have|was|were|is|when|who)\b")
 WHAT_ABOUT = re.compile(r"^\W*(?:and |so |ok(?:ay)? )?(?:what|how) about\b|^\W*and\b|\baur\b")
+ABOUT = re.compile(r"\b(?:on|about|at|with|regarding)$")
 MORE = re.compile(r"\b(?:more|detail(?:s|ed)?|elaborate|explain|expand|next|then|after that|"
                   r"aur batao|phir)\b")
 NEXT = re.compile(r"\b(?:next|then|after that|since then|phir)\b")
@@ -128,6 +158,7 @@ OFF_TOPIC = re.compile(
     r"\b(?:weather|temperature|rain|clouds?|poems?|poetry|jokes?|songs?|lyrics|recipes?|cook\w*|cricket|"
     r"football|movies?|films?|translate|essay|homework|python|javascript|horoscope|"
     r"capital of|prime minister|president of|mausam|shayari|kavita|chutkula|"
+    r"what time is it|what(?:'s| is) the time|time (?:is it )?in|restaurants?|"
     r"story about|write (?:me )?(?:a|an|some))\b|\d+\s*[-+*/x]\s*\d+")
 GREETING = re.compile(r"^\W*(?:hi+|hello|hey|namaste|good (?:morning|afternoon|evening)|help|"
                       r"thanks?(?: you)?|ok(?:ay)?|who are you|what can you do|how are you)\b[\W\w]{0,20}$")
@@ -172,7 +203,35 @@ def normalize(message: str) -> str:
 
 def simplify(text: str) -> str:
     """Lower case with the usual misspellings of request words corrected."""
-    return re.sub(r"[\w']+", lambda m: SPELLINGS.get(m.group(), m.group()), text.lower())
+    words = re.sub(r"[\w']+", lambda m: _respell(m, text), text)
+    return words.lower()
+
+
+def _respell(match: re.Match, text: str) -> str:
+    word = match.group().lower()
+    if word in SPELLINGS:
+        return SPELLINGS[word]
+    # A capital may start a name ("Delite Foods"), so only lower-case words are corrected.
+    if len(word) < 6 or not match.group().islower() or word in COMMON | NOT_TYPOS | set(REQUEST_WORDS):
+        return word
+    near = [w for w in REQUEST_WORDS if distance(word, w, 2 if len(w) > 9 else 1) is not None]
+    return near[0] if len(near) == 1 else word
+
+
+def distance(a: str, b: str, limit: int) -> int | None:
+    """Edits between two words, a swap of neighbours counting once; None over limit."""
+    if abs(len(a) - len(b)) > limit:
+        return None
+    before, last = [], list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        row = [i]
+        for j, y in enumerate(b, 1):
+            cost = min(last[j] + 1, row[-1] + 1, last[j - 1] + (x != y))
+            if i > 1 and j > 1 and x == b[j - 2] and a[i - 2] == y:
+                cost = min(cost, before[j - 2] + 1)
+            row.append(cost)
+        before, last = last, row
+    return last[-1] if last[-1] <= limit else None
 
 
 def is_unsafe(text: str) -> bool:

@@ -1099,8 +1099,7 @@
       "a": "negative"
      }
     }
-   },
-   "known_gap": "Only digits are read."
+   }
   },
   {
    "name": "sarcasm",

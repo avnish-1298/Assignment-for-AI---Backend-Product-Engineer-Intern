@@ -39,14 +39,32 @@ OLD_BEFORE = re.compile(
 OLD_AFTER = re.compile(r"^[^.,;]{0,25}\b(?:reported|stated|announced) (?:earlier|previously)",
                        re.I)
 
+# "An earlier version gave the figure as 1,900", but not "the earlier figure of 300 to 130".
+OLD_REPORT = re.compile(
+    r"\b(?:(?:earlier|previous|initial|original|first) (?:version|report|story|figure|number|estimate|"
+    r"announcement|statement|count|article)|(?:earlier|previously|originally|initially|wrongly|"
+    r"incorrectly|mistakenly) (?:put|gave|given|said|reported|stated|announced|estimated|listed))\b"
+    r"(?![^.;,\n]*\b(?:to|now|but|be|been|correct|actually)\s+(?:rs\.?\s*|₹\s*)?$)[^.;,\n]*$", re.I)
+CORRECT = re.compile(r"\b(?:correct|right|actual|accurate|revised) (?:figure|number|total|value|count|"
+                     r"amount)\b[^.;\n]{0,40}$", re.I)
+
+WORD_VALUES = {w: n for n, w in enumerate(
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
+    "sixteen seventeen eighteen nineteen".split())}
+WORD_VALUES |= {w: 10 * n for n, w in enumerate(
+    "twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)}
+_WORD = "|".join(sorted(WORD_VALUES, key=len, reverse=True))
+IN_WORDS = re.compile(rf"\b(?:a(?= (?:hundred|thousand)\b)|{_WORD})"
+                      rf"(?:(?:[\s-]+(?:and\s+)?)(?:hundred|thousand|{_WORD}))*\b", re.I)
+
 CONTEXT = {
     "results": r"profit|revenue|sales|income|earnings|turnover|loss|munafa|ebitda",
     "order_win": r"worth|valued?|order|contract|deal|tender|project",
-    "acquisition": r"worth|valued?|for|deal|stake|acqui\w+",
+    "acquisition": r"purchase\w*|b[ou]\w*|worth|valued?|for|deal|stake|acqui\w+",
     "regulatory": r"fine[ds]?|penalty|penalties|worth|dues",
     "fire": r"loss(?:es)?|damages?|worth|injur\w+|kill\w+",
-    "recall": r"recall\w*|covers?|affect\w*|involv\w+|wapas|call\w* back",
-    "layoffs": r"lay|laid|layoffs?|cuts?|cutting|sack\w*|fir(?:ed|es|ing)|retrench\w*|"
+    "recall": r"withdr\w*|pull\w*|shelves|recall\w*|covers?|affect\w*|involv\w+|wapas|call\w* back",
+    "layoffs": r"let|letting|workforce|shed\w*|dismiss\w*|reduc\w*|lose|lay|laid|layoffs?|cuts?|cutting|sack\w*|fir(?:ed|es|ing)|retrench\w*|"
                r"eliminat\w+|affect\w*|nikal\w*|chhatni",
 }
 MONEY, COUNT = "money", "count"
@@ -76,6 +94,25 @@ class Figure(NamedTuple):
                                        or event_type in COUNT_ONLY)
 
 
+def in_digits(text: str) -> str:
+    """ "three hundred workers" becomes "300 workers". Small numbers stay words unless a
+    scale follows, because "one" and "two" rarely give the size of an event."""
+    def convert(match: re.Match) -> str:
+        total = part = 0
+        for word in re.findall(r"[a-z]+", match.group().lower()):
+            if word == "hundred":
+                part = max(part, 1) * 100
+            elif word == "thousand":
+                total, part = total + max(part, 1) * 1000, 0
+            elif word == "a":
+                part = 1
+            else:
+                part += WORD_VALUES.get(word, 0)
+        scaled = re.match(r"\s+(?:lakh|crore|million|billion)", text[match.end():], re.I)
+        return str(total + part) if total + part >= 10 or scaled else match.group()
+    return IN_WORDS.sub(convert, text)
+
+
 def figures(text: str) -> list[Figure]:
     """Numbers in the text that could be the size of something."""
     found = []
@@ -103,12 +140,16 @@ def figures(text: str) -> list[Figure]:
         amount = float(number.replace(",", "")) * SCALES.get(scale, 1)
         found.append(Figure(match.start(), match.end(), amount, in_rupees,
                             scale in RUPEE_SCALES, counted,
-                            bool(OLD_BEFORE.search(before) or OLD_AFTER.match(after))))
+                            bool(OLD_BEFORE.search(before) or OLD_REPORT.search(before) or OLD_AFTER.match(after))))
     return found
 
 
 def main_value(event_type: str, event_text: str, other_texts: Sequence[str]) -> float | None:
     """The event's number, or None when there is none or the choice is unclear."""
+    event_text, other_texts = in_digits(event_text), [in_digits(t) for t in other_texts]
+    stated = stated_correction([event_text, *other_texts], event_type)
+    if stated is not None:
+        return stated
     for kind in KINDS[event_type]:
         context = CONTEXT.get(event_type)
         for text in (event_text, *other_texts):
@@ -125,9 +166,20 @@ def main_value(event_type: str, event_text: str, other_texts: Sequence[str]) -> 
     return None
 
 
+def stated_correction(texts: Sequence[str], event_type: str) -> float | None:
+    """The number introduced as "the correct figure", whatever sentence it is in."""
+    for text in map(in_digits, texts):
+        for figure in figures(text):
+            for kind in KINDS[event_type]:
+                if not figure.is_old and CORRECT.search(text[:figure.start]) \
+                        and figure.fits(kind, event_type):
+                    return figure.as_kind(kind)
+    return None
+
+
 def replaced_values(text: str) -> set[float]:
     """Figures the text says are out of date, read both as crore and as a count."""
-    return {f.as_kind(kind) for f in figures(text) if f.is_old for kind in (MONEY, COUNT)}
+    return {f.as_kind(kind) for f in figures(in_digits(text)) if f.is_old for kind in (MONEY, COUNT)}
 
 
 def _near(text: str, figure: Figure, context: str) -> bool:

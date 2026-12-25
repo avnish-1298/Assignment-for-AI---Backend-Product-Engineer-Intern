@@ -18,6 +18,17 @@ STOPWORDS = set("""the and for with that this its has have was were will from sa
  thursday friday saturday sunday crore lakh correction""".split())
 CALENDAR = set("""monday tuesday wednesday thursday friday saturday sunday january february march
  april may june july august september october november december""".split())
+# Different words for one thing, so that another outlet's version is recognised.
+SAME = {word: words.split()[0] for words in (
+    "job jobs employee employees worker workers staff laid lay layoff layoffs cut cuts cutting sacked "
+    "retrenched workforce headcount",
+    "recall recalled recalling recalls withdraw withdrew withdrawn withdrawing pulled pulling",
+    "buy buys buying bought acquire acquired acquires acquiring acquisition purchase purchased takeover",
+    "fire fires blaze flames", "probe investigation inquiry enquiry investigating",
+    "approval approved approves clearance cleared", "plant plants factory unit mill facility",
+    "order orders contract contracts deal tender") for word in words.split()}
+GENERIC = {"unit", "product", "item", "piece", "vehicle", "device", "appliance", "good", "wheeler",
+           "crore", "lakh", "rupee"}
 PERIOD = re.compile(r"\bq[1-4]\b|\b(?:january|february|march|april|may|june|july|august|september|"
                     r"october|november|december)(?= quarter)|\bfy\s?'?\d{2,4}\b", re.I)
 
@@ -51,6 +62,7 @@ class Story(NamedTuple):
     names: frozenset[str]
     periods: frozenset[str]
     percents: frozenset[str]
+    goods: frozenset[str]  # what the main figure counts, such as "scooter"
 
 
 def consolidate(reports: Iterable[Report], company_names: Iterable[str] = ()) -> list[Event]:
@@ -60,20 +72,28 @@ def consolidate(reports: Iterable[Report], company_names: Iterable[str] = ()) ->
                    key=lambda item: item[:3])
     events: list[Event] = []
     for when, _, _, report in timed:
-        story = _story(when, report.text, known)
+        story = _story(when, report, known)
         event = _find(events, report, story)
         if event is None:
             event = Event(report.event_type, report.status, report.value,
                           datetime.fromisoformat(report.published_at).date().isoformat())
             events.append(event)
         else:
-            _update(event, report)
+            _update(event, _in_terms_of(event, report))
         event.article_ids.append(report.article_id)
         event.stories.append(story)
         event.values |= figures.replaced_values(report.text) if report.is_correction else set()
         if report.value is not None:
             event.values.add(report.value)
     return events
+
+
+def _in_terms_of(event: Event, report: Report) -> Report:
+    """A correction may say only "the correct figure is 700", so its own text does not
+    show what is counted. The event it corrects does."""
+    if report.is_correction and report.value is None:
+        return report._replace(value=figures.stated_correction([report.text], event.event_type))
+    return report
 
 
 def _find(events: list[Event], report: Report, story: Story) -> Event | None:
@@ -117,7 +137,10 @@ def _same_story(event: Event, report: Report, story: Story) -> bool:
     if overlap >= 0.8:
         return gap <= timedelta(days=COPY_DAYS)
     if both_valued:
-        return overlap >= 0.25 and gap <= timedelta(days=RETELL_DAYS)
+        # Equal profits can be a coincidence; the same number of jobs or pumps within
+        # days is not, unless the places or goods differ (checked above).
+        needed = 0.25 if event.event_type == "results" else 0.1
+        return overlap >= needed and gap <= timedelta(days=RETELL_DAYS)
     # One company rarely has two fires or recalls within days, so accept looser wording.
     needed = 0.35 if event.event_type in ("fire", "recall") else 0.5
     return overlap >= needed and gap <= timedelta(days=SIMILAR_DAYS)
@@ -141,7 +164,7 @@ def _conflict(event: Event, story: Story) -> bool:
         theirs = frozenset().union(*(getattr(s, attribute) for s in event.stories))
         return bool(mine and theirs and not mine & theirs)
     return disjoint("periods") or disjoint("names") or (
-        event.event_type == "results" and disjoint("percents"))
+        event.event_type == "results" and disjoint("percents")) or disjoint("goods")
 
 
 def _gap(event: Event, story: Story) -> timedelta:
@@ -154,15 +177,32 @@ def _overlap(event: Event, story: Story) -> float:
                for s in event.stories)
 
 
-def _story(when: datetime, text: str, known: set[str]) -> Story:
+def _story(when: datetime, report: Report, known: set[str]) -> Story:
+    text = report.text
     words = {w for w in re.findall(r"\d[\d,.]*\d|\w+", text.lower())
              if (len(w) > 2 or w.isdigit()) and w not in STOPWORDS and w not in known}
-    words = {"fire" if w == "blaze" else w for w in words}
+    words = {SAME.get(w, w) for w in words}
     names = {w.lower() for w in re.findall(r"(?<=[a-z0-9,] )[A-Z][a-z]{2,}", text)}
     return Story(when, frozenset(re.sub(r"(?:ing|ed|es|s)$", "", w) for w in words),
                  frozenset(names - known - CALENDAR),
                  frozenset(p.lower().replace(" ", "") for p in PERIOD.findall(text)),
-                 frozenset(re.findall(r"\d+(?:\.\d+)?(?=\s?(?:%|per ?cent))", text)))
+                 frozenset(re.findall(r"\d+(?:\.\d+)?(?=\s?(?:%|per ?cent))", text)),
+                 _goods(report, known))
+
+
+def _goods(report: Report, known: set[str]) -> frozenset[str]:
+    """The nouns after the figure of a recall or an order in units."""
+    if report.event_type not in ("recall", "order_win") or report.value is None:
+        return frozenset()
+    for figure in figures.figures(report.text):
+        if figure.amount == report.value and not figure.in_rupees:
+            after = re.match(r"(?:\s+[a-z-]+){1,4}", report.text[figure.end:]) if not \
+                re.match(r"\s+(?:crore|lakh)", report.text[figure.end:]) else None
+            words = re.split(r"\b(?:after|over|because|from|in|at|to|for|on|and|are|were|is|with|by)\b",
+                             after.group())[0].split() if after else []
+            nouns = {re.sub(r"s$", "", w.split("-")[-1]) for w in words if len(w) > 2}
+            return frozenset() if nouns & GENERIC else frozenset(nouns - known)
+    return frozenset()
 
 
 def _moment(published_at: str) -> datetime:

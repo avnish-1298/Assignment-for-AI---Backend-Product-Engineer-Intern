@@ -1,0 +1,264 @@
+{
+ "rejected": [
+  "mw-321",
+  "mw-322",
+  "mw-323"
+ ],
+ "expect": {
+  "KAVR": {
+   "events": [
+    {
+     "event_type": "results",
+     "status": "confirmed",
+     "value": 212,
+     "article_ids": [
+      "mw-301",
+      "mw-316"
+     ]
+    },
+    {
+     "event_type": "recall",
+     "status": "confirmed",
+     "value": 13000,
+     "article_ids": [
+      "mw-302",
+      "mw-303"
+     ]
+    }
+   ],
+   "articles": {
+    "mw-301": {
+     "sentiment": "positive",
+     "evidence": "net profit of 212 crore"
+    },
+    "mw-316": {
+     "sentiment": "positive",
+     "evidence": "net profit of 212 crore"
+    },
+    "mw-302": {
+     "sentiment": "negative",
+     "evidence": "recalled 30,000 tins"
+    },
+    "mw-303": {
+     "sentiment": "negative",
+     "evidence": "recalled 13,000 tins"
+    }
+   }
+  },
+  "LUMN": {
+   "events": [
+    {
+     "event_type": "order_win",
+     "status": "confirmed",
+     "value": 1450,
+     "article_ids": [
+      "mw-304"
+     ]
+    },
+    {
+     "event_type": "acquisition",
+     "status": "denied",
+     "value": null,
+     "article_ids": [
+      "mw-306",
+      "mw-307"
+     ]
+    }
+   ],
+   "articles": {
+    "mw-304": {
+     "sentiment": "positive",
+     "evidence": "contract worth 1,450 crore"
+    },
+    "mw-306": {
+     "sentiment": "neutral",
+     "evidence": "in talks to buy a wind farm operator"
+    },
+    "mw-307": {
+     "sentiment": "neutral",
+     "evidence": "denied it is in talks"
+    }
+   }
+  },
+  "LUMH": {
+   "events": [
+    {
+     "event_type": "regulatory",
+     "status": "confirmed",
+     "value": null,
+     "article_ids": [
+      "mw-305"
+     ]
+    }
+   ],
+   "articles": {
+    "mw-305": {
+     "sentiment": "negative",
+     "evidence": "opened an investigation"
+    }
+   }
+  },
+  "DHRV": {
+   "events": [
+    {
+     "event_type": "layoffs",
+     "status": "confirmed",
+     "value": 870,
+     "article_ids": [
+      "mw-308"
+     ]
+    },
+    {
+     "event_type": "other",
+     "status": "confirmed",
+     "value": null,
+     "article_ids": [
+      "mw-309"
+     ]
+    }
+   ],
+   "articles": {
+    "mw-308": {
+     "sentiment": "negative",
+     "evidence": "laid off 870 employees"
+    },
+    "mw-309": {
+     "sentiment": "positive",
+     "evidence": "a milestone for the company"
+    }
+   }
+  },
+  "PIPL": {
+   "events": [
+    {
+     "event_type": "regulatory",
+     "status": "confirmed",
+     "value": 3,
+     "article_ids": [
+      "mw-309"
+     ]
+    },
+    {
+     "event_type": "results",
+     "status": "confirmed",
+     "value": 27,
+     "article_ids": [
+      "mw-319"
+     ]
+    }
+   ],
+   "articles": {
+    "mw-309": {
+     "sentiment": "negative",
+     "evidence": "fined 3 crore"
+    },
+    "mw-319": {
+     "sentiment": "negative",
+     "evidence": "loss of 27 crore & said"
+    }
+   }
+  },
+  "RNKR": {
+   "events": [
+    {
+     "event_type": "fire",
+     "status": "confirmed",
+     "value": null,
+     "article_ids": [
+      "mw-310"
+     ]
+    },
+    {
+     "event_type": "results",
+     "status": "confirmed",
+     "value": 1980,
+     "article_ids": [
+      "mw-311"
+     ]
+    },
+    {
+     "event_type": "order_win",
+     "status": "confirmed",
+     "value": 40000,
+     "article_ids": [
+      "mw-328"
+     ]
+    }
+   ],
+   "articles": {
+    "mw-310": {
+     "sentiment": "negative",
+     "evidence": "A fire damaged"
+    },
+    "mw-311": {
+     "sentiment": "mixed",
+     "evidence": "net profit fell"
+    },
+    "mw-328": {
+     "sentiment": "positive",
+     "evidence": "order for 40,000 truck tyres"
+    }
+   }
+  },
+  "GULM": {
+   "events": [
+    {
+     "event_type": "acquisition",
+     "status": "confirmed",
+     "value": 340,
+     "article_ids": [
+      "mw-312"
+     ]
+    },
+    {
+     "event_type": "other",
+     "status": "confirmed",
+     "value": null,
+     "article_ids": [
+      "mw-325"
+     ]
+    }
+   ],
+   "articles": {
+    "mw-312": {
+     "sentiment": "neutral",
+     "evidence": "acquired a resort chain"
+    },
+    "mw-325": {
+     "sentiment": "negative",
+     "evidence": "lost a consumer court case"
+    }
+   }
+  },
+  "SVRN": {
+   "events": [
+    {
+     "event_type": "regulatory",
+     "status": "confirmed",
+     "value": null,
+     "article_ids": [
+      "mw-314"
+     ]
+    },
+    {
+     "event_type": "order_win",
+     "status": "confirmed",
+     "value": 85,
+     "article_ids": [
+      "mw-315"
+     ]
+    }
+   ],
+   "articles": {
+    "mw-314": {
+     "sentiment": "positive",
+     "evidence": "won regulatory approval"
+    },
+    "mw-315": {
+     "sentiment": "positive",
+     "evidence": "85 crore ka export order mila"
+    }
+   }
+  }
+ }
+}

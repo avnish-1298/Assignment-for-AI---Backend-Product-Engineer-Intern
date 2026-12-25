@@ -8,24 +8,39 @@ BAD_METRIC = (r"loss(?:es)?|costs?|expenses?|debts?|npas?|loans?|complaints?|def
 UP = (r"rose|ris(?:e|es|en|ing)|up|jump\w*|gr[eo]w\w*|climb\w*|surg\w+|increas\w*|gain\w*|"
       r"higher|doubl\w+|tripl\w+|soar\w*|improv\w*|widen\w*|high|badh\w*|uchha?l\w*|record")
 DOWN = (r"f[ae]ll(?:s|en|ing)?|down|drop\w*|declin\w*|slip\w*|decreas\w*|lower|low|tumbl\w*|"
-        r"shr[aiu]nk\w*|narrow\w*|slump\w*|plung\w*|plummet\w*|slid\w*|gir\w*|ghat\w*")
+        r"halv(?:ed|es)|sank|sink\w*|dip(?:s|ped)?|weaken\w*|crash\w*|shr[aiu]nk\w*|narrow\w*|slump\w*|plung\w*|plummet\w*|slid\w*|gir\w*|ghat\w*")
 GOOD = (r"strong\w*|robust|healthy|boost\w*|growth|upgrad\w+|beat(?:s|ing)?|approv(?:al|ed|es)|"
         r"clearance|cleared|breakthrough|expan(?:d|ds|ded|sion)|milestone|mazboot\w*|behtar\w*|"
         r"manzoori|profitable|praised?|award(?:s|ed)?|w[io]ns?")
 BAD = (r"weak\w*|kamzor\w*|loss(?:es)?|probes?|investigat\w+|lawsuits?|sued?|blow|setback|"
        r"penalt(?:y|ies)|fine[ds]|fraud\w*|mislead\w*|overheat\w*|defect\w*|fault\w*|faulty|"
-       r"injur\w+|kill\w*|deaths?|halt\w*|stopped|shutdown|shut|downgrad\w+|default\w*|"
+       r"scrutiny|inquir(?:y|ies)|enquir(?:y|ies)|raid(?:s|ed)|accidents?|injur\w+|kill\w*|deaths?|halt\w*|stopped|shutdown|shut|downgrad\w+|default\w*|"
        r"strikes?|miss(?:es|ed)|lost|loses|cancel\w*|damag\w+|scandal|violat\w+|banned|ban|"
        r"suspend\w*|show-?\s?cause|warn(?:s|ed|ing)|allegations?|nuksan|kharab|girawat|"
        r"delay(?:s|ed)?|concerns?|crisis|resign(?:s|ed)|boycott\w*|refused|revoked")
 NEGATION = {"no", "not", "never", "without", "nahi", "nahin", "neither", "nor", "denied"}
 PENDING = {"seek", "seeks", "seeking", "await", "awaits", "awaiting", "pending", "applied",
-           "applies", "denied", "refused", "rejected", "without"}
+           "applies", "denied", "refused", "rejected", "without", "waiting"}
 # After these comes background, which explains the news and is not a second piece of news.
 CAUSE = re.compile(
     r"\b(?:because of|due to|owing to|on account of|amid|thanks to|despite|in spite of)\b.*", re.I | re.S)
 
-BAD_PHRASE = re.compile(r"\b(?:under fire|a fine|in trouble|red flags?)\b", re.I)
+# "Closed its inquiry" and "cut accidents" are good news although they name something bad.
+RESOLVED = re.compile(
+    r"\b(?:clos(?:es|ed)|drop(?:s|ped)|end(?:s|ed)|dismiss(?:es|ed)|quash(?:es|ed)|withdrew|"
+    r"overturn(?:s|ed)|cleared of|cut(?:s)?|reduc(?:es|ed)|fewer)\s+(?:\w+\s+){0,3}?"
+    r"(?:(?:inquir|enquir|investigat|allegation|probe|lawsuit|case|penalt|fine|ban|charge|accident|"
+    r"damage|defect|injur|death|delay)\w*(?:\s+and\s+)?)+", re.I)
+PREVENTED = re.compile(r"\b(?:avoid\w*|prevent\w*|against|fight\w*)\s+(?:\w+\s+)?\w+|"
+                       r"\b\w+\s+(?:prevention|insurance|protection)\b", re.I)
+GO_AHEAD = re.compile(r"\bgreen light\b|\bgo-?ahead\b(?<!to go ahead)|\bthe nod\b", re.I)
+# "Ghata" is a noun (a loss) here, and a verb (fell) in "munafa ghata".
+LOSS_NOUN = re.compile(r"\bghaat[ae]\b|(?<=\bka )ghata\b|(?<=\bke )ghate\b|(?<=\bbhari )ghata\b"
+                       r"|(?<!munafa )(?<!bikri )(?<!kamai )(?<!% )\bghat[ae]\b"
+                       r"(?= (?:hua|hui|uth\w*|jhel\w*|badh\w*|kam|mein|me)\b)", re.I)
+LESS = re.compile(r"\bkam (?:hua|hui|ho\w*)\b", re.I)
+
+BAD_PHRASE = re.compile(r"\b(?:in the red|under fire|a fine|in trouble|red flags?)\b", re.I)
 
 WORD = re.compile(r"[\w'-]+")
 CLAUSE = re.compile(r"[,;:]|\b(?:but|while|whereas|however|although|though|and|par|lekin)\b",
@@ -37,11 +52,14 @@ BASE = {"recall": -1, "layoffs": -1, "fire": -1, "order_win": 1}
 
 def tone(text: str) -> set[int]:
     """Which of +1 and -1 the text expresses; both when it is mixed."""
+    text = GO_AHEAD.sub("clearance", LESS.sub("gira", LOSS_NOUN.sub("nuksan", text)))
+    good = {1} if RESOLVED.search(text) else set()
+    text = PREVENTED.sub(" ", RESOLVED.sub(" ", text))
     main = CAUSE.sub("", text)
     found = _tone(main)
     if not found and main != text:  # the background is the only thing with a tone
         found = _tone(text)
-    return found | ({-1} if BAD_PHRASE.search(text) else set())
+    return found | good | ({-1} if BAD_PHRASE.search(text) else set())
 
 
 def _tone(text: str) -> set[int]:

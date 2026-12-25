@@ -38,6 +38,18 @@ No LLM key is needed. Settings, all optional at startup:
 .venv/bin/python -m pytest
 .venv/bin/python evals/run_articles.py    # article cases, with the known gaps
 .venv/bin/python evals/run_chat.py        # chat conversations
+.venv/bin/python evals/run_generalisation.py           # second feed: accuracy and every failure
+.venv/bin/python evals/run_generalisation.py --blind   # the honest estimate for new wording
+```
+
+The generalisation set (`evals/generalisation/`) has its own companies and a second feed. Its
+first run passed 72 of 94; the rules were then improved with it, so its score no longer says how
+new wording fares. `evals/blind/` was written before those improvements and not used for them:
+34 of 81 pass with the old rules and 51 of 81 with the new ones. It is deliberately hard, and
+its failures are not in the pytest suite. To serve the second feed:
+
+```bash
+python3 feed/server.py --port 9001 --data evals/generalisation/second_feed.json
 ```
 
 ## Architecture
@@ -65,7 +77,7 @@ cleaned body.
 
 Values are in crore for money (Rs 85 lakh is 0.85), otherwise units or people. Percentages,
 ranges and foreign currency give `null`. Known limits: one event per company per article,
-numbers in words, Hindi in Devanagari script, and irony.
+Hindi in Devanagari script, irony, and phrasing outside the word lists (then `other`, neutral).
 
 Chat checks safety first, then any question it asked earlier, then the companies and the
 request. Replies are built only from stored rows and quotes. A deletion stores the exact

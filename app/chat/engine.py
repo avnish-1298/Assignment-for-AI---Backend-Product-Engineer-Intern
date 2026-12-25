@@ -146,6 +146,9 @@ class _Turn:
                                    f"{self._name(tickers[0])} with?",
                                    pending=self._choice("compare", [], tickers, rest))
             tickers = [*others, *tickers]
+        if intent is None and len(tickers) == 1 and language.ABOUT.search(rest) \
+                and not language.unknown_words(rest):
+            intent = "timeline"  # some request "about X", in words we do not know
         if intent is None and len(tickers) == 1:
             return self._reply("clarify", tickers, f"What would you like to know about "
                                f"{self._name(tickers[0])}: what happened, or whether the news is "
@@ -183,7 +186,8 @@ class _Turn:
         if intent is None:
             return self._reply("clarify", [], f"I'm not sure what you mean. {ABOUT_ME}")
         if not context:
-            which = self._companies_with(language.topics(rest))
+            # "It" had a meaning for the user, so guessing candidates would mislead.
+            which = [] if pointing else self._companies_with(language.topics(rest))
             return self._reply("clarify", which, f"Which company do you mean? {self._known_names()}",
                                pending=self._choice(intent, which, [], rest))
         if len(context) > 1 and intent != "compare":

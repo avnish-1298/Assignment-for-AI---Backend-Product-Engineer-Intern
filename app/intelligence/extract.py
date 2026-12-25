@@ -16,6 +16,14 @@ AWARDS = re.compile(r"\s*(?:has |have )?awarded\b.*\bto\s+$", re.I)
 CUSTOMER = re.compile(r"\b(?:from|with)\s+(?:\w+\s+){0,2}$", re.I)
 
 
+# The company lends its name or address to something else.
+NAMESAKE = re.compile(r"\s+(?:Trophy|Cup|Marathon|Stadium|Arena|League|Tournament|Championship|Grand Prix|"
+                      r"Scholarship|Festival|Auditorium|Chowk)\b")
+LANDMARK = re.compile(r"\b(?:near|opposite|outside|behind|beside|next to|in front of)\s+(?:the\s+|a\s+)?$",
+                      re.I)
+SPONSOR = re.compile(r"\bsponsor(?:s|ed|ing|ship)?\b", re.I)
+
+
 class Mention(NamedTuple):
     """Field names match the columns of the mentions table."""
     ticker: str
@@ -39,7 +47,9 @@ def extract(headline: str, body: str, index: CompanyIndex) -> list[Mention]:
     if not spans:
         return []
     headline = "" if is_instruction(headline) else headline
-    head_names, *names = index.resolve([headline, *(s.of(body) for s in spans)])
+    texts = [headline, *(s.of(body) for s in spans)]
+    head_names, *names = [_without_passing(text, found)
+                          for text, found in zip(texts, index.resolve(texts))]
     head_parts = _split(Span(0, len(headline), 0), headline, head_names) if headline else []
     parts = _assign(body, spans, names, head_names)
 
@@ -50,6 +60,15 @@ def extract(headline: str, body: str, index: CompanyIndex) -> list[Mention]:
         head = [p.span.of(headline) for p in head_parts if p.tickers == {ticker}]
         mentions.append(_describe(ticker, own, head, body))
     return mentions
+
+
+def _without_passing(text: str, names: Names) -> Names:
+    """Drop names that only sponsor, title or locate the story. The sentence then counts
+    as unclear, so that it is not credited to another company either."""
+    sponsoring = SPONSOR.search(text) and classify.event_type([text])[0] in ("order_win", "other")
+    kept = [(start, end, ticker) for start, end, ticker in names.found
+            if not (sponsoring or NAMESAKE.match(text[end:]) or LANDMARK.search(text[:start]))]
+    return Names(kept, names.unclear or len(kept) < len(names.found))
 
 
 def _assign(body: str, spans: list[Span], names: list[Names], head: Names) -> list[Part]:

@@ -8,7 +8,7 @@ from collections.abc import Iterable
 from typing import NamedTuple
 
 from app.articles import Company
-from app.chat.language import COMMON
+from app.chat.language import COMMON, distance
 from app.intelligence.companies import AFTER_NAME
 
 ORDINALS = ({"first", "1", "1st", "former", "pehla", "pehli"},
@@ -113,7 +113,7 @@ class Names:
                 continue
             if phrase in self._full and len(phrase) == 1:
                 continue  # a ticker one letter off is another ticker
-            distances = [_distance(a, b, _allowed(b)) for a, b in pairs]
+            distances = [distance(a, b, _allowed(b)) for a, b in pairs]
             if None in distances:
                 continue
             total = sum(distances)
@@ -130,7 +130,7 @@ class Names:
         return {ticker for phrase, tickers in self._phrases.items()
                 if len(phrase) == 1 and len(phrase[0]) >= 6
                 and (word[:4] == phrase[0][:4] or word[-4:] == phrase[0][-4:])
-                and _distance(word, phrase[0], _allowed(phrase[0]) + 1) is not None
+                and distance(word, phrase[0], _allowed(phrase[0]) + 1) is not None
                 for ticker in tickers}
 
     def _other_company(self, text: str, tokens: list, i: int, size: int) -> bool:
@@ -164,25 +164,9 @@ def _words(text: str) -> tuple[str, ...]:
 
 def _same_word(word: str, target: str) -> bool:
     return len(word) > 2 and (target.startswith(word)
-                              or _distance(word, target, _allowed(target)) is not None)
+                              or distance(word, target, _allowed(target)) is not None)
 
 
 def _allowed(word: str) -> int:
     """Typing errors accepted for a word of this length."""
     return 0 if len(word) < 4 else 1 if len(word) < 8 else 2
-
-
-def _distance(a: str, b: str, limit: int) -> int | None:
-    """Edits between two words, a swap of neighbours counting once; None over limit."""
-    if abs(len(a) - len(b)) > limit:
-        return None
-    before, last = [], list(range(len(b) + 1))
-    for i, x in enumerate(a, 1):
-        row = [i]
-        for j, y in enumerate(b, 1):
-            cost = min(last[j] + 1, row[-1] + 1, last[j - 1] + (x != y))
-            if i > 1 and j > 1 and x == b[j - 2] and a[i - 2] == y:
-                cost = min(cost, before[j - 2] + 1)
-            row.append(cost)
-        before, last = last, row
-    return last[-1] if last[-1] <= limit else None
