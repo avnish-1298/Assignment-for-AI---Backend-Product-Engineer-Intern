@@ -10,6 +10,7 @@ from app import db
 from app.intelligence.companies import CompanyIndex
 from app.intelligence.events import Report, consolidate
 from app.intelligence.extract import extract
+from app.intelligence.text import without_instructions
 
 
 def rebuild(connection: sqlite3.Connection) -> None:
@@ -32,6 +33,7 @@ def rebuild_events(connection: sqlite3.Connection, tickers: list[str]) -> None:
         reports = [Report(row["article_id"], row["event_type"], row["status"], row["value"],
                           bool(row["is_correction"]), row["published_at"],
                           # In a story about several companies only the quote is ours.
-                          row["body_text"] if row["companies"] == 1 else row["quote"])
+                          without_instructions(row["body_text"]) if row["companies"] == 1
+                          else row["quote"])
                    for row in rows]
         db.replace_events(connection, ticker, consolidate(reports, names.get(ticker, ())))
