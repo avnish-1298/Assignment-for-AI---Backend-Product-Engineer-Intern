@@ -1,6 +1,6 @@
 # Market News Assistant: engineering assignment
 
-> **Submission:** see [SETUP.md](SETUP.md) for how to run it and how it works.
+> **Submission:** see [README.md](README.md) for how to run it and how it works.
 
 Build a backend that reads company news from an unreliable feed, turns it into trustworthy
 events and sentiment, and answers whatever a user types. All companies and news are fictional.

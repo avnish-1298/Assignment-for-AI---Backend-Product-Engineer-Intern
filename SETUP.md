@@ -85,8 +85,13 @@ article, and sarcasm.
 .venv/bin/python evals/run_chat.py                     # 90 conversations
 .venv/bin/python evals/run_generalisation.py           # development set and second feed
 .venv/bin/python evals/run_generalisation.py --blind   # former blind set
-.venv/bin/python evals/run_generalisation.py --holdout # the honest estimate for new wording
+.venv/bin/python evals/run_generalisation.py --holdout # holdout, see below
 ```
+
+The holdout has two results. **39 of 79** is the original baseline: the first run, on cases the rules had
+never seen, with the code of commit `2e1dc11`. **58 of 79** is what the command prints now. Between the two,
+the rules were changed after studying the failures, so the holdout is development data and 58 is not an
+estimate for new wording.
 
 `run_generalisation.py` prints every failure and exits with code 1 if there is one, so that code is
 expected for `--blind` and `--holdout`. [NOTES.md](NOTES.md) explains what each score means.

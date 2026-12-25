@@ -46,7 +46,7 @@ python3 -m venv .venv
 - **Deletion**: shows what will go, deletes only after a plain "yes", and stays deleted when the
   feed is read again, until `/reset`.
 
-New wording is the main weakness: 39 of 79 unseen evaluation cases pass. See [NOTES.md](NOTES.md).
+New wording is the main weakness: the last unseen evaluation set scored 39 of 79. See [NOTES.md](NOTES.md).
 
 ## API
 
