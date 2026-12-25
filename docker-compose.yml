@@ -1,0 +1,14 @@
+services:
+  assistant:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - news-data:/srv/data
+    # Lets the container reach a feed running on the host. Docker Desktop has this
+    # name built in; Linux needs the mapping.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  news-data:
