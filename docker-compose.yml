@@ -3,6 +3,11 @@ services:
     build: .
     ports:
       - "8000:8000"
+    environment:
+      # The public demo value from API_CONTRACT.md; override it for another feed.
+      FEED_API_KEY: ${FEED_API_KEY:-demo-key}
+      # A feed_url of http://localhost:9000 means the host, not this container.
+      FEED_HOST_ALIAS: host.docker.internal
     volumes:
       - news-data:/srv/data
     # Lets the container reach a feed running on the host. Docker Desktop has this

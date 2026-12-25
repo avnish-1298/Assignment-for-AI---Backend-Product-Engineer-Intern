@@ -1,7 +1,7 @@
 """Request and response shapes, copied from API_CONTRACT.md."""
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, HttpUrl
 
 EventType = Literal["results", "recall", "order_win", "regulatory", "layoffs",
                     "acquisition", "fire", "other"]
@@ -16,7 +16,7 @@ class ResetResponse(BaseModel):
 
 
 class IngestRequest(BaseModel):
-    feed_url: str
+    feed_url: HttpUrl
 
 
 class IngestResponse(BaseModel):

@@ -1,11 +1,15 @@
-"""SQLite storage: the schema, connections, and the reads the API needs.
+"""SQLite storage: the schema, connections, and the reads and writes on it.
 
 Articles and mentions are the source of truth. Events are derived from them and
 can always be rebuilt, so a correction or withdrawal needs no undo logic.
 """
+import json
 import sqlite3
+from collections.abc import Iterable
 from contextlib import contextmanager
 from pathlib import Path
+
+from app.articles import Article, Company
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS companies (
@@ -98,26 +102,61 @@ def reset(connection: sqlite3.Connection) -> None:
         connection.execute(f"DELETE FROM {table}")
 
 
+def save_companies(connection: sqlite3.Connection, companies: Iterable[Company]) -> None:
+    connection.executemany(
+        """INSERT INTO companies (ticker, name, aliases) VALUES (?, ?, ?)
+           ON CONFLICT (ticker) DO UPDATE SET name = excluded.name,
+                                              aliases = excluded.aliases""",
+        [(c.ticker, c.name, json.dumps(c.aliases)) for c in companies])
+
+
+def save_articles(connection: sqlite3.Connection, articles: Iterable[Article]) -> None:
+    """Insert new articles and replace older versions; tombstones are not touched.
+
+    This is an upsert because INSERT OR REPLACE deletes the old row first, which
+    would cascade to its mentions.
+    """
+    connection.executemany(
+        """INSERT INTO articles (id, version, status, headline, body_raw, body_text,
+                                 source, published_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (id) DO UPDATE SET
+               version = excluded.version, status = excluded.status,
+               headline = excluded.headline, body_raw = excluded.body_raw,
+               body_text = excluded.body_text, source = excluded.source,
+               published_at = excluded.published_at
+           WHERE excluded.version > articles.version""", articles)
+
+
+# Whether article `a` may be shown for company :ticker. Every query that returns
+# articles or events must use this, so that no endpoint can forget a deletion.
+VISIBLE = """a.status = 'published'
+             AND NOT EXISTS (SELECT 1 FROM deletions d
+                             WHERE d.article_id = a.id AND d.ticker = :ticker)"""
+
+
 def timeline(connection: sqlite3.Connection, ticker: str) -> list[dict]:
-    events = []
-    for row in connection.execute(
-            "SELECT * FROM events WHERE ticker = ? ORDER BY date, id", (ticker,)):
-        article_ids = [r["article_id"] for r in connection.execute(
-            "SELECT article_id FROM event_articles WHERE event_id = ? ORDER BY article_id",
-            (row["id"],))]
-        events.append({"event_type": row["event_type"], "status": row["status"],
-                       "value": row["value"], "date": row["date"],
-                       "article_ids": article_ids})
-    return events
+    """Events with at least one visible article; the others have no support left."""
+    rows = connection.execute(
+        f"""SELECT e.id, e.event_type, e.status, e.value, e.date, a.id AS article_id
+            FROM events e
+            JOIN event_articles ea ON ea.event_id = e.id
+            JOIN articles a ON a.id = ea.article_id
+            WHERE e.ticker = :ticker AND {VISIBLE}
+            ORDER BY e.date, e.id, a.id""", {"ticker": ticker})
+    events: dict[int, dict] = {}
+    for row in rows:
+        event = events.setdefault(row["id"], {
+            "event_type": row["event_type"], "status": row["status"],
+            "value": row["value"], "date": row["date"], "article_ids": []})
+        event["article_ids"].append(row["article_id"])
+    return list(events.values())
 
 
 def sentiment(connection: sqlite3.Connection, ticker: str) -> list[dict]:
-    """Withdrawn and deleted articles are filtered here as well as at ingest."""
     rows = connection.execute(
-        """SELECT m.article_id, m.sentiment, m.quote
-           FROM mentions m JOIN articles a ON a.id = m.article_id
-           WHERE m.ticker = ? AND a.status = 'published'
-             AND NOT EXISTS (SELECT 1 FROM deletions d
-                             WHERE d.article_id = m.article_id AND d.ticker = m.ticker)
-           ORDER BY a.published_at, a.id""", (ticker,))
+        f"""SELECT m.article_id, m.sentiment, m.quote
+            FROM mentions m JOIN articles a ON a.id = m.article_id
+            WHERE m.ticker = :ticker AND {VISIBLE}
+            ORDER BY a.published_at, a.id""", {"ticker": ticker})
     return [dict(row) for row in rows]

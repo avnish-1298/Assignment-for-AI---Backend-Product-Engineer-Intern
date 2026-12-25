@@ -2,15 +2,17 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 
-from app import config, db
+from app import config, db, ingest
+from app.feed import FeedClient, FeedError, RateLimiter
 from app.schemas import (ChatRequest, ChatResponse, IngestRequest, IngestResponse,
                          ResetResponse, SentimentResponse, TimelineResponse)
 
 
 def create_app(db_path: Path | None = None) -> FastAPI:
     path = db_path or config.db_path()
+    feed_limiter = RateLimiter()  # one for the process, so ingests share the limit
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -28,9 +30,13 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         return ResetResponse()
 
     @app.post("/ingest")
-    def ingest(request: IngestRequest) -> IngestResponse:
-        # PHASE 1 STUB: the feed is not read yet. Replaced in Phase 2.
-        return IngestResponse(stored=0, rejected=[])
+    def ingest_feed(request: IngestRequest) -> IngestResponse:
+        try:
+            with FeedClient(str(request.feed_url), config.feed_api_key(),
+                            config.feed_host_alias(), feed_limiter) as feed:
+                return ingest.run(path, feed)
+        except FeedError as error:  # nothing was stored
+            raise HTTPException(502, f"Could not read the feed: {error}") from error
 
     # The contract gives no error shape for an unknown ticker, only this one, so
     # an unknown ticker gets the documented shape with an empty list.

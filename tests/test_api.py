@@ -37,11 +37,6 @@ def test_unknown_ticker_uses_the_documented_shape(client, kind, key):
     assert (response.status_code, response.json()) == (200, {"ticker": "NOPE", key: []})
 
 
-def test_ingest_shape(client):
-    body = client.post("/ingest", json={"feed_url": "http://localhost:9000"}).json()
-    assert body == {"stored": 0, "rejected": []}
-
-
 def test_chat_shape(client):
     body = client.post("/chat", json={"session_id": "s1", "message": "hello"}).json()
     assert set(body) == {"intent", "tickers", "reply", "article_ids", "needs_confirmation"}
