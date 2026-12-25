@@ -1,22 +1,52 @@
 # Setup
 
-Status: **Phase 4 (chat)**. Every endpoint in `API_CONTRACT.md` is implemented. `/ingest` reads
-the feed and derives events and sentiment; `/chat` answers from them.
+For macOS and Linux. Run every command from the repository's folder.
 
-## Run
+## Prerequisites
+
+- **To run it:** Docker with Compose v2 (`docker compose version`). On a Mac, Docker Desktop must be
+  running.
+- **For the feed server, tests, or running without Docker:** Python 3.11 or newer
+  (`python3 --version`). On Debian or Ubuntu, `python3-venv` may need installing.
+- Ports 8000 (service) and 9000 (feed) must be free.
+
+No AI key is needed, and none is read.
+
+## Run with Docker
 
 ```bash
 docker compose up --build          # service on http://localhost:8000
 ```
 
-In other terminals:
+Stop it with Ctrl+C. Data is kept in a Docker volume; `docker compose down -v` also deletes it.
+
+## Load the supplied feed
+
+In a second terminal, and leave it running:
 
 ```bash
-python3 feed/server.py             # the supplied feed, port 9000
-python3 samples/check.py           # the supplied smoke check
+python3 feed/server.py             # http://localhost:9000
 ```
 
-Without Docker (Python 3.11 or newer):
+In a third terminal, either run the supplied check, which first **resets all data**:
+
+```bash
+python3 samples/check.py           # needs the service and the feed
+```
+
+or call the service yourself:
+
+```bash
+curl -X POST localhost:8000/ingest -H 'Content-Type: application/json' \
+     -d '{"feed_url": "http://localhost:9000"}'
+curl localhost:8000/companies/KOVM/timeline
+curl -X POST localhost:8000/chat -H 'Content-Type: application/json' \
+     -d '{"session_id": "s1", "message": "What happened to Kovrin?"}'
+```
+
+Ingesting takes about ten seconds, because the supplied feed stalls and limits requests on purpose.
+
+## Run without Docker
 
 ```bash
 python3 -m venv .venv
@@ -24,74 +54,51 @@ python3 -m venv .venv
 FEED_API_KEY=demo-key .venv/bin/uvicorn app.main:app --port 8000
 ```
 
-No LLM key is needed. Settings, all optional at startup:
+## Configuration
 
-| Variable | Meaning |
-|---|---|
-| `DB_PATH` | Database file, default `data/news.db` |
-| `FEED_API_KEY` | Sent to the feed as `X-Api-Key`. Docker Compose sets the public demo value; without it the supplied feed answers 401 |
-| `FEED_HOST_ALIAS` | Replaces `localhost` in `feed_url`. Docker Compose sets it so the container can reach a feed on the host |
+Environment variables, all optional at startup:
+
+| Variable | Meaning | Docker Compose |
+|---|---|---|
+| `FEED_API_KEY` | Sent to the feed as `X-Api-Key`. Without it the supplied feed answers 401 and `/ingest` returns 502 | `demo-key`, the public value from `API_CONTRACT.md`, unless you set another |
+| `FEED_HOST_ALIAS` | Replaces `localhost` in `feed_url`, because inside a container that means the container | `host.docker.internal` |
+| `DB_PATH` | Database file, default `data/news.db` | default, in a volume |
 
 ## Test
 
+The tests need no Docker, no running service and no key. They start the supplied feed themselves on
+a free port.
+
 ```bash
+python3 -m venv .venv                              # once
+.venv/bin/pip install -r requirements-dev.txt      # once
 .venv/bin/python -m pytest
-.venv/bin/python evals/run_articles.py    # article cases, with the known gaps
-.venv/bin/python evals/run_chat.py        # chat conversations
-.venv/bin/python evals/run_generalisation.py           # second feed: accuracy and every failure
-.venv/bin/python evals/run_generalisation.py --blind   # the honest estimate for new wording
 ```
 
-The generalisation set (`evals/generalisation/`) has its own companies and a second feed. Its
-first run passed 72 of 94; the rules were then improved with it, so its score no longer says how
-new wording fares. `evals/blind/` was written before those improvements and not used for them:
-34 of 81 pass with the old rules and 51 of 81 with the new ones. It is deliberately hard, and
-its failures are not in the pytest suite. To serve the second feed:
+Expected: no failures, and 2 expected failures (`xfailed`) for two known gaps: two events in one
+article, and sarcasm.
+
+## Evaluate
+
+```bash
+.venv/bin/python evals/run_articles.py                 # 63 article cases
+.venv/bin/python evals/run_chat.py                     # 90 conversations
+.venv/bin/python evals/run_generalisation.py           # development set and second feed
+.venv/bin/python evals/run_generalisation.py --blind   # former blind set
+.venv/bin/python evals/run_generalisation.py --holdout # the honest estimate for new wording
+```
+
+`run_generalisation.py` prints every failure and exits with code 1 if there is one, so that code is
+expected for `--blind` and `--holdout`. [NOTES.md](NOTES.md) explains what each score means.
+
+To serve the second feed to the running service, then ingest `http://localhost:9001`:
 
 ```bash
 python3 feed/server.py --port 9001 --data evals/generalisation/second_feed.json
 ```
 
-## Architecture
+## Troubleshooting
 
-- `app/main.py`: HTTP endpoints only
-- `app/schemas.py`: request and response shapes from the contract
-- `app/feed.py`: feed client (authentication, pagination, rate limit, timeouts, retries)
-- `app/articles.py`: record validation and HTML cleaning
-- `app/ingest.py`: one ingestion run, including choosing between versions
-- `app/intelligence/`: rules that find companies, events, sentiment and evidence quotes
-- `app/chat/`: rules that understand a message, keep the session and word the answer
-- `app/db.py`: SQLite schema, transactions, reads and writes
-- `app/config.py`: environment settings
-
-Articles and mentions are the source of truth; events are derived and can be rebuilt.
-Deletions are stored per article **and** company, so deleting one company leaves a shared
-article in place for the others. They last until `/reset`. Every read applies the same
-visibility rule (`VISIBLE` in `app/db.py`), so all endpoints agree on what is hidden.
-
-Mentions (what one article says about one company) and events are rebuilt from the stored
-articles at the end of every ingest, in the same transaction. Corrections, withdrawals and
-changed aliases therefore need no undo logic. The rules use no LLM and no key. Text that
-reads like an instruction is dropped before any rule sees it. Every quote is a slice of the
-cleaned body.
-
-Values are in crore for money (Rs 85 lakh is 0.85), otherwise units or people. Percentages,
-ranges and foreign currency give `null`. Known limits: one event per company per article,
-Hindi in Devanagari script, irony, and phrasing outside the word lists (then `other`, neutral).
-
-Chat checks safety first, then any question it asked earlier, then the companies and the
-request. Replies are built only from stored rows and quotes. A deletion stores the exact
-article and company pairs it showed (every word of the request must be understood or match an
-article, otherwise chat asks which one); only a plain "yes" in the next message deletes them, and
-any other message cancels. One write transaction covers the reply, the session and the deletion.
-
-The feed allows 4 requests in 2 seconds, and all ingests in the process share one limiter
-that keeps to it. Running several worker processes would need a limiter shared between them.
-
-The feed is read completely before anything is stored, in one transaction. If a page still
-fails after six attempts, `/ingest` returns 502 and the stored data is unchanged. `stored`
-counts the distinct valid articles in the feed, withdrawn ones included. An invalid newer
-version is reported in `rejected`, and the valid older version is kept.
-
-`API_CONTRACT.md` does not say what an unknown ticker returns. The service uses the only
-documented shape, with an empty list.
+- **`/ingest` returns 502:** the feed is not running, or `FEED_API_KEY` is wrong. Stored data is
+  unchanged.
+- **Port already in use:** stop the other program, or for the feed use `--port`.
