@@ -5,11 +5,17 @@ from test_ingest import FakeFeed, record
 from app import db, ingest
 
 
+def story(*tickers):
+    """Text that supports the association, since ingestion derives it from the text."""
+    return f"{' and '.join(tickers)} recalled 5 units."
+
+
 def associate(path, article_id, *tickers, event_id=None):
     """Store an article with a mention and an event for each company."""
+    body = story(*tickers)
     with db.connect(path) as c:
-        c.execute("INSERT OR IGNORE INTO articles VALUES (?, 1, 'published', 'h', 'b', 'b',"
-                  " 's', '2026-01-02T09:00:00+05:30')", (article_id,))
+        c.execute("INSERT OR IGNORE INTO articles VALUES (?, 1, 'published', 'h', ?, ?,"
+                  " 's', '2026-01-02T09:00:00+05:30')", (article_id, body, body))
         for ticker in tickers:
             c.execute("INSERT OR IGNORE INTO companies VALUES (?, ?, '[]')", (ticker, ticker))
             c.execute("INSERT INTO mentions VALUES (?, ?, 'recall', 'confirmed', 5, 0,"
@@ -54,7 +60,7 @@ def test_ingesting_again_does_not_restore_a_deletion(client, path, version):
     associate(path, "x1", "AAAA", "BBBB")
     delete(path, "x1", "AAAA")
     for _ in range(2):
-        ingest.run(path, FakeFeed(record("x1", version)))
+        ingest.run(path, FakeFeed(record("x1", version, body=story("AAAA", "BBBB"))))
     assert shown(client, "AAAA") == ([], [])
     assert shown(client, "BBBB") == ([["x1"]], ["x1"])
 

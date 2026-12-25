@@ -1,10 +1,11 @@
-"""One ingestion run: read the whole feed, choose versions, then store."""
+"""One ingestion run: read the whole feed, choose versions, store, then derive events."""
 import logging
 from pathlib import Path
 
 from app import db
 from app.articles import Article, parse_article, parse_company, record_id
 from app.feed import FeedClient
+from app.intelligence.rebuild import rebuild
 from app.schemas import IngestResponse
 
 log = logging.getLogger(__name__)
@@ -18,6 +19,7 @@ def run(path: Path, feed: FeedClient) -> IngestResponse:
     with db.connect(path) as connection:
         db.save_companies(connection, companies)
         db.save_articles(connection, articles)
+        rebuild(connection)  # same transaction: readers never see half of an update
     return IngestResponse(stored=len(articles), rejected=rejected)
 
 

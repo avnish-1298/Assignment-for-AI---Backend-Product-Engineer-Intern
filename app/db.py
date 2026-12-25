@@ -128,11 +128,50 @@ def save_articles(connection: sqlite3.Connection, articles: Iterable[Article]) -
            WHERE excluded.version > articles.version""", articles)
 
 
+def companies(connection: sqlite3.Connection) -> list[Company]:
+    return [Company(row["ticker"], row["name"], json.loads(row["aliases"]))
+            for row in connection.execute("SELECT * FROM companies ORDER BY ticker")]
+
+
+def published_articles(connection: sqlite3.Connection) -> list[tuple[str, str, str]]:
+    return [tuple(row) for row in connection.execute(
+        "SELECT id, headline, body_text FROM articles WHERE status = 'published'")]
+
+
+def deleted_pairs(connection: sqlite3.Connection) -> set[tuple[str, str]]:
+    return {tuple(row) for row in connection.execute("SELECT article_id, ticker FROM deletions")}
+
+
+def replace_mentions(connection: sqlite3.Connection, rows: Iterable[tuple]) -> None:
+    """Rows follow the column order of the mentions table."""
+    connection.execute("DELETE FROM mentions")
+    connection.executemany("INSERT INTO mentions VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
+
+
+def replace_events(connection: sqlite3.Connection, ticker: str, events: Iterable) -> None:
+    connection.execute("DELETE FROM events WHERE ticker = ?", (ticker,))
+    for event in events:
+        event_id = connection.execute(
+            "INSERT INTO events (ticker, event_type, status, value, date)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (ticker, event.event_type, event.status, event.value, event.date)).lastrowid
+        connection.executemany("INSERT INTO event_articles VALUES (?, ?)",
+                               [(event_id, article_id) for article_id in event.article_ids])
+
+
 # Whether article `a` may be shown for company :ticker. Every query that returns
 # articles or events must use this, so that no endpoint can forget a deletion.
 VISIBLE = """a.status = 'published'
              AND NOT EXISTS (SELECT 1 FROM deletions d
                              WHERE d.article_id = a.id AND d.ticker = :ticker)"""
+
+
+def visible_mentions(connection: sqlite3.Connection, ticker: str) -> list[sqlite3.Row]:
+    return connection.execute(
+        f"""SELECT m.*, a.published_at, a.body_text,
+                   (SELECT COUNT(*) FROM mentions o WHERE o.article_id = a.id) AS companies
+            FROM mentions m JOIN articles a ON a.id = m.article_id
+            WHERE m.ticker = :ticker AND {VISIBLE}""", {"ticker": ticker}).fetchall()
 
 
 def timeline(connection: sqlite3.Connection, ticker: str) -> list[dict]:
@@ -148,9 +187,14 @@ def timeline(connection: sqlite3.Connection, ticker: str) -> list[dict]:
     for row in rows:
         event = events.setdefault(row["id"], {
             "event_type": row["event_type"], "status": row["status"],
-            "value": row["value"], "date": row["date"], "article_ids": []})
+            "value": _whole(row["value"]), "date": row["date"], "article_ids": []})
         event["article_ids"].append(row["article_id"])
     return list(events.values())
+
+
+def _whole(value: float | None) -> float | int | None:
+    """SQLite returns 500.0 for a REAL column; the contract shows 500."""
+    return int(value) if value is not None and value.is_integer() else value
 
 
 def sentiment(connection: sqlite3.Connection, ticker: str) -> list[dict]:

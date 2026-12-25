@@ -1,0 +1,162 @@
+"""One article in, one Mention per company out."""
+import re
+from typing import NamedTuple
+
+from app.intelligence import classify, figures, sentiment
+from app.intelligence.companies import CompanyIndex, Names
+from app.intelligence.text import Span, is_instruction, sentences
+
+# Joins two clauses about different companies. A comma or "and" only counts directly
+# before the next name, since it also joins ordinary words ("supply and service deal").
+STRONG_JOIN = re.compile(r";|\b(?:while|whereas|but|however)\b", re.I)
+WEAK_JOIN = re.compile(r"(?:,\s*(?:and\s+|as\s+)?|\s(?:and|as)\s+)(?:\w+\s+)?$", re.I)
+NEW_TOPIC = re.compile(r"^\W*(?:separately|meanwhile|elsewhere|in other news)\b", re.I)
+# The other side of an order: "won an order from X", "X awarded a contract to Y".
+AWARDS = re.compile(r"\s*(?:has |have )?awarded\b.*\bto\s+$", re.I)
+CUSTOMER = re.compile(r"\b(?:from|with)\s+(?:\w+\s+){0,2}$", re.I)
+
+
+class Mention(NamedTuple):
+    """Field names match the columns of the mentions table."""
+    ticker: str
+    event_type: str
+    status: str
+    value: float | None
+    is_correction: bool
+    sentiment: str
+    quote: str
+
+
+class Part(NamedTuple):
+    """Exact words of the body that concern these companies."""
+    span: Span
+    tickers: frozenset[str]
+    customers: frozenset[str] = frozenset()  # named only as the other side of a deal
+
+
+def extract(headline: str, body: str, index: CompanyIndex) -> list[Mention]:
+    spans = [s for s in sentences(body) if not is_instruction(s.of(body))]
+    if not spans:
+        return []
+    headline = "" if is_instruction(headline) else headline
+    head_names, *names = index.resolve([headline, *(s.of(body) for s in spans)])
+    head_parts = _split(Span(0, len(headline), 0), headline, head_names) if headline else []
+    parts = _assign(body, spans, names, head_names)
+
+    mentions = []
+    for ticker in sorted({t for part in parts for t in part.tickers}):
+        own = [part for part in parts if ticker in part.tickers]
+        # A headline about several companies is only used where it separates them.
+        head = [p.span.of(headline) for p in head_parts if p.tickers == {ticker}]
+        mentions.append(_describe(ticker, own, head, body))
+    return mentions
+
+
+def _assign(body: str, spans: list[Span], names: list[Names], head: Names) -> list[Part]:
+    """Decide which companies each sentence is about."""
+    everyone = {t for n in (head, *names) for _, _, t in n.found}
+    in_body = any(n.found or n.unclear for n in names)
+    in_head = {t for _, _, t in head.found}
+    parts, previous = [], frozenset()
+    for span, name in zip(spans, names):
+        if name.found:
+            split = _split(span, body, name)
+            parts += split
+            previous = split[-1].tickers if len({p.tickers for p in split}) == 1 else frozenset()
+            continue
+        # A sentence without a name continues the story, unless it might be about
+        # someone else.
+        if name.unclear or NEW_TOPIC.match(span.of(body)):
+            previous = frozenset()
+            continue
+        if not in_body and len(in_head) == 1:
+            owner = frozenset(in_head)
+        elif len(everyone) == 1 and in_body and not any(n.unclear for n in names):
+            owner = frozenset(everyone)
+        else:
+            owner = previous if len(previous) == 1 else frozenset()
+        if owner:
+            parts.append(Part(span, owner))
+    return parts
+
+
+def _split(span: Span, text: str, names: Names) -> list[Part]:
+    """Cut a sentence where it moves from one company to the next."""
+    sentence, cuts = span.of(text), [0]
+    for (_, end, first), (start, _, second) in zip(names.found, names.found[1:]):
+        between = sentence[end:start]
+        joins = list(STRONG_JOIN.finditer(between)) or list(WEAK_JOIN.finditer(between))
+        # "A and B both fell": nothing is said about A before the join, so do not cut.
+        if first != second and joins and re.search(r"\w", between[:joins[-1].start()]):
+            cuts.append(end + joins[-1].start())
+    parts = []
+    for start, end in zip(cuts, [*cuts[1:], len(sentence)]):
+        here = [n for n in names.found if start <= n[0] < end]
+        if not here:
+            continue
+        # Drop the joining word, keeping the rest exactly as written.
+        lead = re.match(r"[\s,;]*(?:(?:while|whereas|but|however|and|as)\b[\s,]*)?",
+                        sentence[start:end], re.I).end() if start else 0
+        customers = {t for s, _, t in here[1:] if t != here[0][2]
+                     and CUSTOMER.search(sentence[start:s])}
+        if len(here) > 1 and AWARDS.match(sentence[here[0][1]:here[1][0]]):
+            customers = {here[0][2]}
+        parts.append(Part(Span(span.start + start + lead,
+                               span.start + start + len(sentence[start:end].rstrip(" ,;")), span.line),
+                          frozenset(t for *_, t in here), frozenset(customers)))
+    return parts
+
+
+def _describe(ticker: str, own: list[Part], head: list[str], body: str) -> Mention:
+    texts = [part.span.of(body) for part in own]
+    # The body decides where it can, because evidence must come from the body.
+    kind, where = classify.event_type([*head, *texts])
+    if where is not None and where < len(head):
+        in_body = [i for i, text in enumerate(texts) if classify.event_type([text])[0] == kind]
+        event = in_body[0] if in_body else 0
+    else:
+        event = where - len(head) if where is not None else 0
+    if kind in ("order_win", "other") and all(ticker in part.customers for part in own):
+        # Someone else won the order. A merger, in contrast, is news for both sides.
+        return Mention(ticker, "other", "confirmed", None, False, "neutral", texts[0])
+    status = classify.status(kind, texts[event], [*head, *texts])
+    corrected = classify.is_correction([*head, *texts])
+
+    others = [text for i, text in enumerate(texts) if i != event]
+    value = figures.main_value(kind, texts[event], [*others, *head])
+    if value is None and kind == "results":
+        value = figures.table_value(texts) or _table_after_heading(own, body)
+
+    mood, quote = _sentiment(kind, status, own, texts, event, body)
+    return Mention(ticker, kind, status, value, corrected, mood, quote)
+
+
+def _table_after_heading(own: list[Part], body: str) -> float | None:
+    """A table's heading names no company, so look it up in the body itself."""
+    lines = body.split("\n")
+    mine = {part.span.line for part in own}
+    return figures.table_value([line for i, line in enumerate(lines)
+                                if i in mine or figures.HEADING_UNIT.search(line)])
+
+
+def _sentiment(kind: str, status: str, own: list[Part], texts: list[str], event: int,
+               body: str) -> tuple[str, str]:
+    if status == "denied":  # nothing happened, whatever words the denial repeats
+        return "neutral", texts[event]
+    tones = [sentiment.tone(text) for text in texts]
+    if kind in sentiment.BASE:
+        tones[event] = tones[event] | {sentiment.BASE[kind]}
+    overall = set().union(*tones)
+    if not overall:
+        return "neutral", texts[event]
+    complete = [i for i, found in enumerate(tones) if found == overall]
+    if complete:
+        best = event if event in complete else complete[0]
+        return sentiment.label(overall), texts[best]
+    # Mixed over several sentences: quote through both when nothing else is between.
+    first, second = next((i, j) for j in range(len(tones)) for i in range(j)
+                         if tones[i] | tones[j] == overall)
+    a, b = own[first].span, own[second].span
+    if second == first + 1 and a.line == b.line and not body[a.end:b.start].strip():
+        return "mixed", body[a.start:b.end]
+    return "mixed", texts[event if tones[event] else first]

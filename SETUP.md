@@ -1,8 +1,8 @@
 # Setup
 
-Status: **Phase 2 (ingestion)**. `/ingest` reads the feed and stores companies and articles.
-Events and sentiment are not extracted yet, so timeline and sentiment are empty, and
-`/chat` is a stub that always asks for clarification.
+Status: **Phase 3 (news intelligence)**. `/ingest` reads the feed and derives events and
+sentiment, which the timeline and sentiment endpoints return. `/chat` is still a stub that
+always asks for clarification.
 
 ## Run
 
@@ -37,6 +37,7 @@ No LLM key is needed. Settings, all optional at startup:
 
 ```bash
 .venv/bin/python -m pytest
+.venv/bin/python evals/run_articles.py    # article cases, with the known gaps
 ```
 
 ## Architecture
@@ -46,6 +47,7 @@ No LLM key is needed. Settings, all optional at startup:
 - `app/feed.py`: feed client (authentication, pagination, rate limit, timeouts, retries)
 - `app/articles.py`: record validation and HTML cleaning
 - `app/ingest.py`: one ingestion run, including choosing between versions
+- `app/intelligence/`: rules that find companies, events, sentiment and evidence quotes
 - `app/db.py`: SQLite schema, transactions, reads and writes
 - `app/config.py`: environment settings
 
@@ -53,6 +55,16 @@ Articles and mentions are the source of truth; events are derived and can be reb
 Deletions are stored per article **and** company, so deleting one company leaves a shared
 article in place for the others. They last until `/reset`. Every read applies the same
 visibility rule (`VISIBLE` in `app/db.py`), so all endpoints agree on what is hidden.
+
+Mentions (what one article says about one company) and events are rebuilt from the stored
+articles at the end of every ingest, in the same transaction. Corrections, withdrawals and
+changed aliases therefore need no undo logic. The rules use no LLM and no key. Text that
+reads like an instruction is dropped before any rule sees it. Every quote is a slice of the
+cleaned body.
+
+Values are in crore for money (Rs 85 lakh is 0.85), otherwise units or people. Percentages,
+ranges and foreign currency give `null`. Known limits: one event per company per article,
+numbers in words, Hindi in Devanagari script, and irony.
 
 The feed allows 4 requests in 2 seconds, and all ingests in the process share one limiter
 that keeps to it. Running several worker processes would need a limiter shared between them.

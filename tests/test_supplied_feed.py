@@ -40,6 +40,23 @@ def supplied_feed(monkeypatch):
     server.server_close()
 
 
+def check_intelligence(client, data, articles):
+    """Rules that must hold for any feed, so nothing here names a sample article."""
+    bodies = {a["id"]: a["body_text"] for a in articles if a["status"] == "published"}
+    answers = {}
+    for ticker in (company["ticker"] for company in data["companies"]):
+        events = client.get(f"/companies/{ticker}/timeline").json()["events"]
+        moods = client.get(f"/companies/{ticker}/sentiment").json()["articles"]
+        assert events and moods
+        assert [e["date"] for e in events] == sorted(e["date"] for e in events)
+        # Each article supports one event, withdrawn ones none, and quotes are verbatim.
+        supporting = [i for e in events for i in e["article_ids"]]
+        assert sorted(supporting) == sorted(m["article_id"] for m in moods)
+        assert all(m["quote"] and m["quote"] in bodies[m["article_id"]] for m in moods)
+        answers[ticker] = events, moods
+    return answers
+
+
 def test_supplied_feed_end_to_end(client, path, supplied_feed):
     url, log = supplied_feed
     data = json.loads((FEED_DIR / "data.json").read_text())
@@ -69,8 +86,11 @@ def test_supplied_feed_end_to_end(client, path, supplied_feed):
     assert 500 in {status for _, status in log}
     assert [p for p, status in log if status == 200].count("/v1/news") == 1
 
+    answers = check_intelligence(client, data, first)
+
     assert client.post("/ingest", json={"feed_url": url}).json() == body
     assert stored() == first
+    assert check_intelligence(client, data, first) == answers
 
     # Two ingests in a row stay within the limit, so the feed never refuses one.
     assert 429 not in {status for _, status in log}

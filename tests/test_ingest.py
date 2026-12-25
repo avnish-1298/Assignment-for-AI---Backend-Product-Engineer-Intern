@@ -103,10 +103,13 @@ def test_repeated_ingestion_changes_nothing(path):
     assert rows(path) == stored
 
 
-def test_tombstones_and_mentions_survive_ingestion(seeded):
-    before = rows(seeded, "deletions"), rows(seeded, "mentions")
-    run(seeded, record("x1", 2), record("old"))
-    assert (rows(seeded, "deletions"), rows(seeded, "mentions")) == before
+def test_tombstones_survive_ingestion_and_hide_new_mentions(seeded):
+    before = rows(seeded, "deletions")  # ('old', 'AAAA')
+    body = "Alpha Test and Beta Test recalled 500 units."
+    run(seeded, record("x1", 2, body=body), record("old", body=body))
+    assert rows(seeded, "deletions") == before
+    assert [(r["article_id"], r["ticker"]) for r in rows(seeded, "mentions")] == [
+        ("old", "BBBB"), ("x1", "AAAA"), ("x1", "BBBB")]
 
 
 def test_feed_failure_part_way_stores_nothing(path):
