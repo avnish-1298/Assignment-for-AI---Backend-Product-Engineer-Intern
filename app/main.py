@@ -5,6 +5,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 
 from app import config, db, ingest
+from app.chat import engine
 from app.feed import FeedClient, FeedError, RateLimiter
 from app.schemas import (ChatRequest, ChatResponse, IngestRequest, IngestResponse,
                          ResetResponse, SentimentResponse, TimelineResponse)
@@ -54,10 +55,8 @@ def create_app(db_path: Path | None = None) -> FastAPI:
 
     @app.post("/chat")
     def chat(request: ChatRequest) -> ChatResponse:
-        # PHASE 1 STUB: always asks for clarification. Replaced in Phase 4.
-        return ChatResponse(intent="clarify", tickers=[],
-                            reply="Which company would you like to know about?",
-                            article_ids=[], needs_confirmation=False)
+        with db.connect(path) as connection:
+            return engine.respond(connection, request.session_id, request.message)
 
     return app
 

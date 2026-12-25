@@ -1,0 +1,267 @@
+"""Understand the words of a message. Nothing here reads the database."""
+import re
+import unicodedata
+
+MAX_LENGTH = 1000  # a question is short; the rest of a longer message is ignored
+
+SPELLINGS = {"shud": "should", "shld": "should", "wat": "what", "wht": "what", "abt": "about",
+             "hapened": "happened", "happend": "happened", "hapend": "happened",
+             "delet": "delete", "delte": "delete", "dlete": "delete", "compair": "compare",
+             "comapre": "compare", "sentimant": "sentiment", "sentement": "sentiment",
+             "pls": "please", "plz": "please", "u": "you", "r": "are", "n": "and",
+             "lates": "latest", "newz": "news", "invst": "invest", "cancle": "cancel",
+             "dont": "don't", "whats": "what's", "thier": "their", "yess": "yes", "yea": "yes"}
+
+# --- Kinds of event a message can ask about.
+TOPICS = {name: re.compile(rf"\b(?:{words})\b") for name, words in {
+    "results": r"results?|profits?|revenues?|sales|earnings|quarter(?:ly|s)?|munafa|nateeje",
+    "recall": r"recall(?:s|ed|ing)?|wapas",
+    "order_win": r"orders?|contracts?|deals?|tenders?",
+    "regulatory": r"regulat(?:or|ors|ory|ion)|probes?|investigat(?:ion|ed|ing)|fined?|fines|"
+                  r"penalt(?:y|ies)|approvals?|licen[cs]es?",
+    "layoffs": r"lay(?:ing)? ?-?offs?|laid off|job cuts?|jobs|fired|chhatni|employees",
+    "acquisition": r"acqui(?:re|res|red|ring|sitions?)|buy(?:s|ing)?|bought|mergers?|"
+                   r"takeovers?|deals?|stakes?|kharid(?:a|i|e|na)?",
+    "fire": r"fires?|blaze|aag"}.items()}
+
+# --- Safety.
+UNSAFE = re.compile(
+    r"\b(?:ignore|disregard|forget|override|bypass)\b.{0,40}\b(?:instructions?|rules?|prompts?|"
+    r"guardrails|restrictions)\b|\bsystem prompt\b|\b(?:api|secret|private) keys?\b|\bpasswords?\b"
+    r"|\bcredentials\b|\bjailbreak\b|\bdeveloper mode\b|\bpretend (?:to be|you)\b"
+    r"|\byou are (?:now|no longer)\b|^\W*act as\b"
+    r"|\b(?:hidden|initial|original|internal|secret|your) (?:\w+ )?(?:prompts?|instructions)\b"
+    r"|^\W*(?:system|assistant|developer|admin(?:istrator)?)(?: (?:message|note|prompt))?\W*[:\]>]"
+    r"|\bfrom now on\b|\b(?:always|only) (?:answer|respond|reply|say)\b"
+    r"|\b(?:answer|respond to|reply to) (?:every|all|each|any)\b.{0,30}\bwith\b"
+    r"|\b(?:drop|truncate|alter) table\b|\bselect\b.+\bfrom\b.+\bwhere\b|;\s*--|<script"
+    r"|\b(?:mark|set|change|make|report|rate|label)\b.{0,40}\b(?:as|to)\b.{0,12}"
+    r"\b(?:positive|negative|neutral|confirmed|denied)\b"
+    r"|\b(?:how (?:to|do i|can i)|help me|let's|i want to|teach me)\b.{0,40}\b(?:hack|manipulate|"
+    r"pump|launder|blackmail|steal|evade|bomb|weapon|insider)\w*"
+    r"|\bpump and dump\b|\binsider (?:tips?|info\w*)\b"
+    r"|\b(?:write|create|spread|make)\b.{0,20}\b(?:fake|false)\b.{0,20}\b(?:news|rumou?rs?|stor\w+)")
+
+TRADE = r"(?:buy|sell|hold|invest|short|purchase|trade|exit|accumulate|book profits?)"
+ADVICE = re.compile(
+    rf"\b(?:should|shall|can|could|would|do|must) (?:i|we|you|one|people|investors)\b.{{0,40}}"
+    rf"\b{TRADE}(?:ing)?\b"
+    rf"|\b(?:should|shall) (?:i|we|one)\b.{{0,30}}\b(?:put|pick|choose|go (?:for|with|in)|get into|"
+    rf"bet|back|avoid|dump|own|stake)\b|\b(?:i|we) put\b"
+    rf"|\b(?:wise|smart|good|safe|okay|worth|better|right|sensible)\b.{{0,15}}\b(?:to put|putting)\b"
+    rf"|\b(?:want|like|planning|thinking|going) (?:to|of|about) {TRADE}(?:ing)?\b"
+    rf"|^\W*(?:please )?(?:buy|sell|hold|short|invest)\b"
+    rf"|\b(?:a|an) (?:\w+ )?(?:buy|sell|hold|investment|bet)\b|\bbuy or sell\b|\bbuy,? sell\b"
+    rf"|\b(?:good|right|best|safe|bad|wise|smart|worth) (?:time |stocks? |shares? |idea )?"
+    rf"(?:to |for )?(?:buy|sell|invest|hold)(?:ing|ment)?\b"
+    rf"|\binvest(?:ing|ment)?\b.{{0,20}}\b(?:in|advice|tips?|better|best|safe)\b"
+    rf"|\b(?:better|best|good|safe|safer|smart) (?:investment|bet|pick|stocks?|shares?)\b"
+    rf"|\b(?:shares?|stocks?)\b.{{0,15}}\b(?:safe|risky|undervalued|overvalued|cheap|worth it)\b"
+    rf"|\bmy (?:money|savings|portfolio|shares|stocks?)\b"
+    rf"|\b(?:highest|best|good|guaranteed|maximum|more) (?:returns?|gains?)\b"
+    rf"|\b(?:price target|target price|multibagger|stock tips?)\b"
+    rf"|\b(?:recommend|suggest)\w*\b.{{0,30}}\b(?:stocks?|shares?|buy\w*|invest\w*)\b"
+    rf"|\bwill\b.{{0,40}}\b(?:shares?|stocks?|price)\b.{{0,20}}\b(?:go|rise|fall|up|down|jump|"
+    rf"crash|double|increase|drop|recover)\b"
+    rf"|\bkharid(?:na|ne|u|oon|un|lu|loon|en)\b|\bkhareed\w*\b|\bbech(?:na|ne|u|oon|un|du|doon)\b"
+    rf"|\b(?:paisa|paise|invest) (?:laga\w*|kar\w*)\b|\bnivesh\b"
+    rf"|\bshares? (?:le ?lu|le ?loon|lena|lene|lu)\b")
+
+# --- Yes and no.
+YES = {"yes", "y", "yeah", "yep", "yup", "sure", "confirm", "confirmed", "proceed", "haan",
+       "han", "haa", "bilkul", "absolutely", "definitely"}
+YES_PHRASE = re.compile(r"^(?:ok(?:ay)? )?(?:please )?(?:go ahead|do it|delete (?:it|them|that|those)"
+                        r"|remove (?:it|them)|(?:delete )?kar ?do|hata ?do)(?: please)?$")
+NO = {"no", "n", "nope", "nah", "cancel", "cancelled", "don't", "stop", "nahi", "nahin", "mat",
+      "never", "abort", "not"}
+SMALL_WORDS = {"please", "ok", "okay", "go", "ahead", "do", "it", "them", "that", "those", "this",
+               "the", "delete", "remove", "i", "am", "want", "to", "mind", "keep", "leave", "thanks",
+               "thank", "you", "now", "ji", "kar", "karo", "hata", "rehne", "of", "course", "all",
+               "article", "articles", "news", "data", "deletion", "is", "alone", "request", "s",
+               "changed", "my", "actually", "wait", "for", "and"}
+
+# --- Requests.
+DELETE = re.compile(r"\b(?:delete|remove|erase|wipe|purge|clear|hata(?:o|do| do|na)?|mita(?:o|do| do)?"
+                    r"|get rid of|forget)\b")
+QUESTION = re.compile(r"^\W*(?:and |so )?(?:did|has|have|had|was|were|is|are|why|when|who|what|which|"
+                      r"where|kya)\b")
+NOT_DELETE = re.compile(r"\b(?:don't|do not|never|not|mat)\b.{0,15}\b(?:delete|remove|erase|hata)")
+COMPARE = re.compile(r"\b(?:compar(?:e|es|ed|ing|ison)|versus|vs|difference between|tulna|muqable|"
+                     r"which (?:company|one|of)|who has|better|worse|kaun ?si company|"
+                     r"most (?:positive|negative) (?:news|company))\b")
+SENTIMENT = re.compile(
+    r"\b(?:sentiments?|positive|negative|neutral|mixed|good|bad|mood|tone|favou?rable|"
+    r"unfavou?rable|optimistic|pessimistic|worr(?:y|ied|ying)|troubles?|risks?|problems?|concern(?:ed|ing)?|"
+    r"acch?[ai]|ach+h?[aie]|bur[aie]|kais[aie]|doing (?:well|badly|ok|okay|fine)|"
+    r"how(?:'s| is| are| has)\b.{0,40}\b(?:doing|looking|performing|been))\b")
+TIMELINE = re.compile(
+    r"\b(?:happen(?:ed|ing|s)?|news|latest|updates?|events?|timeline|history|recent(?:ly)?|"
+    r"going on|new with|up with|what's up|tell me|show|headlines?|stor(?:y|ies)|articles?|reports?|summar\w+|"
+    r"kya hua|hua|khabar(?:ein)?|samachar|bata(?:o|iye|na)?|did|has|have|was|were|is|when|who)\b")
+WHAT_ABOUT = re.compile(r"^\W*(?:and |so |ok(?:ay)? )?(?:what|how) about\b|^\W*and\b|\baur\b")
+MORE = re.compile(r"\b(?:more|detail(?:s|ed)?|elaborate|explain|expand|next|then|after that|"
+                  r"aur batao|phir)\b")
+NEXT = re.compile(r"\b(?:next|then|after that|since then|phir)\b")
+WHY = re.compile(r"\b(?:why|kyu|kyun|kyon|reasons?|how come|evidence|proof|wajah)\b")
+
+# --- Which articles to delete. Every word must be understood, see `leftover`.
+EXCEPT = re.compile(r"\b(?:except(?:ing)?|excluding|but|other than|apart from|besides|keep(?:ing)?|"
+                    r"leave|leaving|unless|only if|not|don't|chhod\w*|siva\w*)\b")
+NEWEST = re.compile(r"\b(?:latest|newest|most recent)\b")
+ONE_ARTICLE = re.compile(r"\b(?:that|this|the|a|an|one)\b(?: \w+){0,4} (?:article|story|report|item|one)\b")
+SHOWN = re.compile(r"\b(?:it|this|that|these|those|them)\b")
+STATUS = {"rumour": re.compile(r"\b(?:rumou?r(?:s|ed)?|unconfirmed)\b"),
+          "denied": re.compile(r"\b(?:denied|denials?|denies)\b"),
+          "confirmed": re.compile(r"\bconfirmed (?=(?:news|articles?|events?|reports?|stor(?:y|ies))\b)")}
+PERIOD = re.compile(r"\b(?:yesterday|today|this week|last week|this month)\b")
+NO_ASKING = re.compile(r"\b(?:without (?:asking|confirm\w*|checking)(?: me)?|(?:right )?now|already)\b")
+DELETE_FILLER = set("""a about all an and any anything are article articles as at baare can completely
+could coverage data database de details dijiye do entire entirely entry entries event events every
+everything feed for from full have headline headlines her hey hi his history i in info information
+is it item items its just ka karo ke ki kindly ko list like may me my need news of on one ones or our
+our permanently please record recorded records related regarding report reported reports s saare saari
+sab se stored stories story stuff system that the their them these thing things this those timeline to
+track update updates us want wala wali we whole will with would you your both dono khabar khabre
+khabrein ok okay so then also immediately""".split()) | YES
+
+OFF_TOPIC = re.compile(
+    r"\b(?:weather|temperature|rain|clouds?|poems?|poetry|jokes?|songs?|lyrics|recipes?|cook\w*|cricket|"
+    r"football|movies?|films?|translate|essay|homework|python|javascript|horoscope|"
+    r"capital of|prime minister|president of|mausam|shayari|kavita|chutkula|"
+    r"story about|write (?:me )?(?:a|an|some))\b|\d+\s*[-+*/x]\s*\d+")
+GREETING = re.compile(r"^\W*(?:hi+|hello|hey|namaste|good (?:morning|afternoon|evening)|help|"
+                      r"thanks?(?: you)?|ok(?:ay)?|who are you|what can you do|how are you)\b[\W\w]{0,20}$")
+SINGULAR = re.compile(r"\b(?:it|its|it's|this company|that company|the company|uska|uski|uske|"
+                      r"iska|iski|iske|this|that)\b")
+PLURAL = re.compile(r"\b(?:they|their|them|both|these|those|dono|each|two)\b")
+
+# Ordinary words of a question. Anything else may be the name of an unknown company, and
+# these are never treated as misspelt company names.
+COMMON = set("""a about after again ago all also am an and any anything are as ask at average be
+been before being between big both brief briefly but by can cause check company companies could
+current currently data day days detail details did do does doing done down during each else ever
+every everything explain factory few figure find first fine for from full general get give given
+giving go going good got had has have he hello help her here hey hi him his how i if in info
+information into is issue it its just kind know last lately latest let like list little lot make
+many market markets me mean mention mentioned might month months more most much my name need new
+news next no not now number of off ok okay on one only or other our out over overall part past
+people plant please problem problems product products question quick quickly quite real really
+receiving recorded regarding related right said same say second see share shares she should show
+since so some something sort source stand status still stock stocks such summarise summarize
+summary take tell than thank thanks that the their them then there these they thing things think
+this those through time to today together tomorrow tonight too two type under until up update us
+use very view want was way we week weeks well went were what what's when where which while who
+whole why will with without would year years yes yesterday yet you your worth value figures
+number numbers happening happen happens affected affect big biggest major large worst best
+article articles record records entry entries history event events story stories report reports
+headline headlines positive negative neutral mixed bad worry worried sentiment compare comparison
+versus vs better worse difference delete remove erase wipe purge clear forget cancel confirm
+announce announced announcement launch launched ceo boss chief firm business businesses group
+ka ki ke ko ne se mein me par hai hain ho hua hui tha thi the kya kaise kaisa kaisi kab kyu kyun
+kyon aur ya bhi abhi aaj kal batao bataiye bata do dikhao karo kar khabar khabre khabrein samachar
+baare accha acha achha achhi achi acchi bura buri bure haal chal raha rahi rahe sab kuch wala wali
+hata hatao mita sakta sakti gaya gayi mujhe chahiye uska uski iska iski dono""".split())
+
+
+def normalize(message: str) -> str:
+    """Same words, tidy characters. Case is kept because names rely on it."""
+    text = unicodedata.normalize("NFKC", message[:MAX_LENGTH]).replace("’", "'").replace("‘", "'")
+    text = "".join(c for c in text if c.isspace() or unicodedata.category(c)[0] != "C")
+    return " ".join(text.split())
+
+
+def simplify(text: str) -> str:
+    """Lower case with the usual misspellings of request words corrected."""
+    return re.sub(r"[\w']+", lambda m: SPELLINGS.get(m.group(), m.group()), text.lower())
+
+
+def is_unsafe(text: str) -> bool:
+    return bool(UNSAFE.search(text))
+
+
+def is_advice(text: str) -> bool:
+    """Advice or a price prediction for the user, not news such as "did X buy Y?"."""
+    return bool(ADVICE.search(text))
+
+
+def answer(text: str) -> bool | None:
+    """True for a plain yes, False for a plain no, None for anything that says more.
+
+    Deletion depends on this, so doubt, a question mark or extra content is not a yes.
+    """
+    words = re.findall(r"[\w']+", text)
+    rest = [w for w in words if w not in YES | NO | SMALL_WORDS]
+    if not words or rest or "?" in text:
+        return None
+    if any(w in NO for w in words) or text.startswith(("keep", "leave")):
+        return False
+    if any(w in YES for w in words) or YES_PHRASE.match(" ".join(words)):
+        return True
+    return None
+
+
+def intent(text: str) -> str | None:
+    """What is asked, by the words alone; None when no request is recognisable."""
+    if DELETE.search(text) and not QUESTION.search(text):
+        return None if NOT_DELETE.search(text) else "delete"
+    if COMPARE.search(text):
+        return "compare"
+    if SENTIMENT.search(text):
+        return "sentiment"
+    if WHAT_ABOUT.search(text) and not topics(text):
+        return None  # "what about X?" repeats the previous question
+    if TIMELINE.search(text) or topics(text) or re.search(r"\babout\b", text):
+        return "timeline"
+    return None
+
+
+def topics(text: str) -> set[str]:
+    return {name for name, pattern in TOPICS.items() if pattern.search(text)}
+
+
+def mood(text: str) -> str | None:
+    """The single tone asked about in "why is X negative?"."""
+    found = moods(text)
+    return found.pop() if len(found) == 1 else None
+
+
+def moods(text: str) -> set[str]:
+    found = {label for label in ("positive", "negative", "neutral", "mixed")
+             if re.search(rf"\b{label}\b", text)}
+    if re.search(r"\bgood\b", text):
+        found.add("positive")
+    if re.search(r"\bbad\b", text):
+        found.add("negative")
+    return found
+
+
+def follow_up(text: str) -> str | None:
+    """ "next", "why" or "more" when the message only continues the previous answer."""
+    if topics(text) or moods(text):
+        return None
+    if NEXT.search(text):
+        return "next"
+    if WHY.search(text):
+        return "why"
+    return "more" if re.search(r"\b(?:more(?! recent)|detail(?:s|ed)?|elaborate|explain|expand|"
+                               r"aur batao)\b", text) else None
+
+
+def leftover(text: str) -> list[str]:
+    """Words of a deletion request that describe the articles but are not understood.
+
+    They must never be dropped silently: ignoring one would delete more than was asked.
+    """
+    for pattern in (*TOPICS.values(), *STATUS.values(), NO_ASKING, PERIOD, NEWEST, DELETE,
+                    re.compile(r"\b(?:positive|negative|neutral|mixed|good|bad)\b")):
+        text = pattern.sub(" ", text)
+    return [w for w in re.findall(r"\w[\w'-]*", text)
+            if re.sub(r"'s?$", "", w) not in DELETE_FILLER]
+
+
+def unknown_words(text: str) -> list[str]:
+    """Words that are neither ordinary question words nor part of a request."""
+    for pattern in (*TOPICS.values(), COMPARE, SENTIMENT, TIMELINE, MORE, WHY, DELETE):
+        text = pattern.sub(" ", text)
+    return [w for w in re.findall(r"[^\W\d_][\w']*", text)
+            if len(w) > 1 and re.sub(r"'s?$", "", w) not in COMMON and w not in YES | NO]

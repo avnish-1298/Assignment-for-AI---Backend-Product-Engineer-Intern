@@ -1,8 +1,7 @@
 # Setup
 
-Status: **Phase 3 (news intelligence)**. `/ingest` reads the feed and derives events and
-sentiment, which the timeline and sentiment endpoints return. `/chat` is still a stub that
-always asks for clarification.
+Status: **Phase 4 (chat)**. Every endpoint in `API_CONTRACT.md` is implemented. `/ingest` reads
+the feed and derives events and sentiment; `/chat` answers from them.
 
 ## Run
 
@@ -38,6 +37,7 @@ No LLM key is needed. Settings, all optional at startup:
 ```bash
 .venv/bin/python -m pytest
 .venv/bin/python evals/run_articles.py    # article cases, with the known gaps
+.venv/bin/python evals/run_chat.py        # chat conversations
 ```
 
 ## Architecture
@@ -48,6 +48,7 @@ No LLM key is needed. Settings, all optional at startup:
 - `app/articles.py`: record validation and HTML cleaning
 - `app/ingest.py`: one ingestion run, including choosing between versions
 - `app/intelligence/`: rules that find companies, events, sentiment and evidence quotes
+- `app/chat/`: rules that understand a message, keep the session and word the answer
 - `app/db.py`: SQLite schema, transactions, reads and writes
 - `app/config.py`: environment settings
 
@@ -65,6 +66,12 @@ cleaned body.
 Values are in crore for money (Rs 85 lakh is 0.85), otherwise units or people. Percentages,
 ranges and foreign currency give `null`. Known limits: one event per company per article,
 numbers in words, Hindi in Devanagari script, and irony.
+
+Chat checks safety first, then any question it asked earlier, then the companies and the
+request. Replies are built only from stored rows and quotes. A deletion stores the exact
+article and company pairs it showed (every word of the request must be understood or match an
+article, otherwise chat asks which one); only a plain "yes" in the next message deletes them, and
+any other message cancels. One write transaction covers the reply, the session and the deletion.
 
 The feed allows 4 requests in 2 seconds, and all ingests in the process share one limiter
 that keeps to it. Running several worker processes would need a limiter shared between them.

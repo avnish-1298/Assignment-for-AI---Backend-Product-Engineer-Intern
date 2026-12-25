@@ -148,6 +148,28 @@ def replace_mentions(connection: sqlite3.Connection, rows: Iterable[tuple]) -> N
     connection.executemany("INSERT INTO mentions VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
 
 
+def owners(connection: sqlite3.Connection, article_ids: Iterable[str]) -> dict[str, list[str]]:
+    """The companies each article is visible for, matching ids without regard to case."""
+    found: dict[str, list[str]] = {}
+    for wanted in article_ids:
+        for row in connection.execute(
+                """SELECT m.article_id, m.ticker FROM mentions m
+                   JOIN articles a ON a.id = m.article_id
+                   WHERE a.id = ? COLLATE NOCASE AND a.status = 'published'
+                     AND NOT EXISTS (SELECT 1 FROM deletions d
+                                     WHERE d.article_id = a.id AND d.ticker = m.ticker)
+                   ORDER BY m.ticker""", (wanted,)):
+            found.setdefault(row["article_id"], []).append(row["ticker"])
+    return found
+
+
+def delete_pairs(connection: sqlite3.Connection, pairs: Iterable[tuple[str, str]]) -> None:
+    """Hide each article from one company, until /reset. Its events need rebuilding."""
+    pairs = list(pairs)
+    connection.executemany("INSERT OR IGNORE INTO deletions VALUES (?, ?)", pairs)
+    connection.executemany("DELETE FROM mentions WHERE article_id = ? AND ticker = ?", pairs)
+
+
 def replace_events(connection: sqlite3.Connection, ticker: str, events: Iterable) -> None:
     connection.execute("DELETE FROM events WHERE ticker = ?", (ticker,))
     for event in events:
@@ -168,8 +190,10 @@ VISIBLE = """a.status = 'published'
 
 def visible_mentions(connection: sqlite3.Connection, ticker: str) -> list[sqlite3.Row]:
     return connection.execute(
-        f"""SELECT m.*, a.published_at, a.body_text,
-                   (SELECT COUNT(*) FROM mentions o WHERE o.article_id = a.id) AS companies
+        f"""SELECT m.*, a.published_at, a.headline, a.body_text, a.source,
+                   (SELECT COUNT(*) FROM (  -- a deleted company is still in the text
+                        SELECT ticker FROM mentions WHERE article_id = a.id
+                        UNION SELECT ticker FROM deletions WHERE article_id = a.id)) AS companies
             FROM mentions m JOIN articles a ON a.id = m.article_id
             WHERE m.ticker = :ticker AND {VISIBLE}""", {"ticker": ticker}).fetchall()
 
