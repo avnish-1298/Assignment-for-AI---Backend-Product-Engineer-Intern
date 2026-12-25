@@ -49,24 +49,48 @@ def extract(headline: str, body: str, index: CompanyIndex) -> list[Mention]:
         return []
     headline = "" if is_instruction(headline) else headline
     texts = [headline, *(s.of(body) for s in spans)]
-    head_names, *names = [_without_passing(text, found)
-                          for text, found in zip(texts, index.resolve(texts))]
+    resolved = index.resolve(texts)
+    # The rules read a copy with the names blanked out, because "Larkspur Bank" is not a
+    # bank being bought. Lengths are kept, so positions in the copy fit the original.
+    hidden = [_hide_names(text, found, index) for text, found in zip(texts, resolved)]
+    plain = list(body)
+    for span, text in zip(spans, hidden[1:]):
+        plain[span.start:span.end] = text
+    plain = "".join(plain)
+    head_names, *names = [_without_passing(text, found, blank)
+                          for text, found, blank in zip(texts, resolved, hidden)]
+    labelled = bool(classify.CORRECTION_LABEL.search(headline)) and not head_names.found
     head_parts = _split(Span(0, len(headline), 0), headline, head_names) if headline else []
     parts = _assign(body, spans, names, head_names)
 
-    mentions = []
-    for ticker in sorted({t for part in parts for t in part.tickers}):
+    mentions, tickers = [], sorted({t for part in parts for t in part.tickers})
+    for ticker in tickers:
         own = [part for part in parts if ticker in part.tickers]
         # A headline about several companies is only used where it separates them.
-        head = [p.span.of(headline) for p in head_parts if p.tickers == {ticker}]
-        mentions.append(_describe(ticker, own, head, body))
+        head = [p.span.of(hidden[0]) for p in head_parts if p.tickers == {ticker}]
+        mention = _describe(ticker, own, head, body, plain)
+        # A headline such as "Correction" names nobody. It belongs to the only company, or
+        # to the one whose sentence replaces a figure.
+        if labelled and (len(tickers) == 1 or any(
+                figures.replaced_values(part.span.of(plain)) for part in own)):
+            mention = mention._replace(is_correction=True)
+        mentions.append(mention)
     return mentions
 
 
-def _without_passing(text: str, names: Names) -> Names:
+def _hide_names(text: str, names: Names, index: CompanyIndex) -> str:
+    """The text with each company name replaced by a made-up name of the same length."""
+    spans = [(start, end) for start, end, _ in names.found]
+    spans += [(m.start, m.end) for m in index.matches(text) if not m.is_alias]
+    for start, end in spans:
+        text = text[:start] + "Q" + "q" * (end - start - 1) + text[end:]
+    return text
+
+
+def _without_passing(text: str, names: Names, plain: str) -> Names:
     """Drop names that only sponsor, title or locate the story. The sentence then counts
     as unclear, so that it is not credited to another company either."""
-    sponsoring = SPONSOR.search(text) and classify.event_type([text])[0] in ("order_win", "other")
+    sponsoring = SPONSOR.search(text) and classify.event_type([plain])[0] in ("order_win", "other")
     kept = [(start, end, ticker) for start, end, ticker in names.found
             if not (sponsoring or NAMESAKE.match(text[end:]) or LANDMARK.search(text[:start]))]
     return Names(kept, names.unclear or len(kept) < len(names.found))
@@ -127,8 +151,9 @@ def _split(span: Span, text: str, names: Names) -> list[Part]:
     return parts
 
 
-def _describe(ticker: str, own: list[Part], head: list[str], body: str) -> Mention:
-    texts = [part.span.of(body) for part in own]
+def _describe(ticker: str, own: list[Part], head: list[str], body: str, plain: str) -> Mention:
+    """`plain` is the body without company names. Quotes are always cut from the body."""
+    texts = [part.span.of(plain) for part in own]
     # The body decides where it can, because evidence must come from the body.
     kind, where = classify.event_type([*head, *texts])
     if where is not None and where < len(head):
@@ -138,7 +163,7 @@ def _describe(ticker: str, own: list[Part], head: list[str], body: str) -> Menti
         event = where - len(head) if where is not None else 0
     if kind in ("order_win", "other") and all(ticker in part.customers for part in own):
         # Someone else won the order. A merger, in contrast, is news for both sides.
-        return Mention(ticker, "other", "confirmed", None, False, "neutral", texts[0])
+        return Mention(ticker, "other", "confirmed", None, False, "neutral", own[0].span.of(body))
     status = classify.status(kind, texts[event], [*head, *texts])
     corrected = classify.is_correction([*head, *texts])
 
@@ -162,7 +187,7 @@ def _table_after_heading(own: list[Part], body: str) -> float | None:
 def _sentiment(kind: str, status: str, own: list[Part], texts: list[str], event: int,
                body: str) -> tuple[str, str]:
     if status == "denied":  # nothing happened, whatever words the denial repeats
-        return "neutral", texts[event]
+        return "neutral", own[event].span.of(body)
     tones = [sentiment.tone(text) for text in texts]
     for i, text in enumerate(texts):  # a second event in the article counts as well
         its_kind = kind if i == event else classify.event_type([text], background_too=False)[0]
@@ -170,15 +195,15 @@ def _sentiment(kind: str, status: str, own: list[Part], texts: list[str], event:
             tones[i] = tones[i] | {sentiment.BASE[its_kind]}
     overall = set().union(*tones)
     if not overall:
-        return "neutral", texts[event]
+        return "neutral", own[event].span.of(body)
     complete = [i for i, found in enumerate(tones) if found == overall]
     if complete:
         best = event if event in complete else complete[0]
-        return sentiment.label(overall), texts[best]
+        return sentiment.label(overall), own[best].span.of(body)
     # Mixed over several sentences: quote through both when nothing else is between.
     first, second = next((i, j) for j in range(len(tones)) for i in range(j)
                          if tones[i] | tones[j] == overall)
     a, b = own[first].span, own[second].span
     if second == first + 1 and a.line == b.line and not body[a.end:b.start].strip():
         return "mixed", body[a.start:b.end]
-    return "mixed", texts[event if tones[event] else first]
+    return "mixed", own[event if tones[event] else first].span.of(body)

@@ -14,7 +14,7 @@ DOWN = (r"f[ae]ll(?:s|en|ing)?|down|drop\w*|declin\w*|slip\w*|decreas\w*|lower|l
 GOOD = (r"strong\w*|robust|healthy|boost\w*|growth|upgrad\w+|beat(?:s|ing)?|approv(?:al|ed|es)|"
         r"clearance|cleared|breakthrough|expan(?:d|ds|ded|sion)|milestone|mazboot\w*|behtar\w*|"
         r"manzoori|fayd[ae]|faayda|tarakki|safalta|reopen\w*|resum(?:e[sd]?|ing)|restored|profitable|praised?|award(?:s|ed)?|w[io]ns?")
-BAD = (r"weak\w*|kamzor\w*|loss(?:es)?|probes?|investigat\w+|lawsuits?|sued?|blow|setback|"
+BAD = (r"weak\w*|kamzor\w*|loss(?:es)?|probes?|investigat(?!ors?\b)\w+|lawsuits?|sued?|blow|setback|"
        r"penalt(?:y|ies)|penalis\w+|fine[ds]|wiped|eroded|fraud\w*|mislead\w*|overheat\w*|defect\w*|fault\w*|faulty|"
        r"scrutiny|inquir(?:y|ies)|enquir(?:y|ies)|raid(?:s|ed)|accidents?|injur\w+|kill\w*|deaths?|halt\w*|stopped|shutdown|shut|downgrad\w+|default\w*|"
        r"strikes?|miss(?:es|ed)|lost|loses|cancel\w*|damag\w+|scandal|violat\w+|banned|ban|"
@@ -24,7 +24,7 @@ BAD = (r"weak\w*|kamzor\w*|loss(?:es)?|probes?|investigat\w+|lawsuits?|sued?|blo
        r"shortages?|contaminat\w+|explosion|blast|explod\w+|insolven\w+|bankrupt\w*|jurmana|chori|hadsa|"
        r"ghotala|mushkil\w*|pareshani\w*|"
        r"delay(?:s|ed)?|concerns?|crisis|resign(?:s|ed)|boycott\w*|refused|revoked")
-NEGATION = {"no", "not", "never", "without", "nahi", "nahin", "neither", "nor", "denied"}
+NEGATION = {"failed", "fails", "unable", "didn't", "couldn't", "hasn't", "isn't", "wasn't", "no", "not", "never", "without", "nahi", "nahin", "neither", "nor", "denied"}
 PENDING = {"seek", "seeks", "seeking", "await", "awaits", "awaiting", "pending", "applied",
            "applies", "denied", "refused", "rejected", "without", "waiting"}
 # After these comes background, which explains the news and is not a second piece of news.
@@ -52,6 +52,9 @@ EXPECTED = r"(?:expectations?|estimates?|forecasts?|targets?|projections?|guidan
 STATE = rf"(?:{REGULATOR}|{AUTHORITY}|{OFFICIALS})"
 BAD_PHRASE = re.compile(
     r"\b(?:in the red|under fire|a fine(?! \w*(?:year|start|show))|in trouble|red flags?|out of work)\b"
+    r"|(?<!not )(?<!never )\b(?:failed|fails|unable) to\b(?! (?:find|prove|show|stop|prevent)\b)"
+    r"|(?:\bnot|n't) (?:win|won|get|got|secure[d]?|land|landed)\b"
+    r"|(?:\b(?:not|never)|n't) (?:been )?(?:approved?|cleared?|allow(?:ed)?|permit(?:ted)?|granted?)\b"
     r"|\brul(?:ed|es|ing) against\b|\b(?:earned\b[^;.]{0,20}\bless|made less money)\b"
     r"|\b(?:pay|pays|paid|slapped|imposed)\b[^;.]{0,40}\bfine\b"
     rf"|\b{STATE}\b[^;.]{{0,40}}\b(?:question(?:ed|s)|summon\w*|search(?:ed|es)|seiz\w+|seal(?:ed|s)|"
@@ -61,6 +64,7 @@ BAD_PHRASE = re.compile(
     rf"|\b(?:below|short of|under|behind|miss\w*)\s+(?:[\w']+\s+){{0,2}}{EXPECTED}\b"
     rf"|\b(?:cut|cuts|lower(?:ed|s)|slash(?:ed|es)|trimm?(?:ed|s))\s+(?:its|the)\s+(?:[\w-]+\s+){{0,3}}{EXPECTED}\b",
     re.I)
+FAILED_APPROVAL = re.compile(r"\b(?:failed|fails|unable) to (?:get|win|secure|obtain|receive)\b", re.I)
 GOOD_PHRASE = re.compile(
     r"\bin the black\b|\bin favou?r of\b|\b(?:earned\b[^;.]{0,20}\bmore|made more money)\b"
     r"|\b(?:return\w*|swung|back|turn\w*) (?:in)?to (?:a )?(?:\w+ )?profit\b"
@@ -77,15 +81,24 @@ CLAUSE = re.compile(r"[,;:]|\b(?:but|while|whereas|however|although|though|and|p
 BASE = {"recall": -1, "layoffs": -1, "fire": -1, "order_win": 1}
 
 
+# "The order a rival could not win" says nothing bad about the winner.
+RIVAL_FAILED = re.compile(r"\b(?:rivals?|competitors?)\s+(?:(?:could|did|was|were|had|has)(?: not|n't)|failed to|"
+                          r"unable to)\b[^,.;]*", re.I)
+
+
 def tone(text: str) -> set[int]:
     """Which of +1 and -1 the text expresses; both when it is mixed."""
     text = GO_AHEAD.sub("clearance", LESS.sub("gira", LOSS_NOUN.sub("nuksan", text)))
+    text = RIVAL_FAILED.sub(" ", text)
+    failed = FAILED_APPROVAL.search(text)
     good = {1} if RESOLVED.search(text) else set()
     text = PREVENTED.sub(" ", RESOLVED.sub(" ", text))
     main = CAUSE.sub("", text)
     found = _tone(main)
     if not found and main != text:  # the background is the only thing with a tone
         found = _tone(text)
+    if failed:
+        found -= {1}
     return (found | good | ({-1} if BAD_PHRASE.search(text) else set())
             | ({1} if GOOD_PHRASE.search(text) else set()))
 

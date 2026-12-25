@@ -43,6 +43,7 @@ class _Turn:
         self.connection, self.session, self.today = connection, session, today
         self.names = Names(db.companies(connection))
         self.message = language.normalize(message)
+        self.cut = len(message) > language.MAX_LENGTH  # the end of it has not been read
         self.text = language.simplify(self.message)
         self.shown: list[str] = []  # the articles in the previous answer
 
@@ -71,10 +72,16 @@ class _Turn:
     # --- Questions we asked
 
     def _settle_deletion(self, pending: dict, found: Found, rest: str) -> ChatResponse | None:
+        if self.cut:  # "yes ... but not that one" may continue after the part we read
+            return self._reply("clarify", [], "Nothing was deleted, because that reply was too long to "
+                               "read in full. To delete something, please ask again.")
         pairs = [tuple(pair) for pair in pending["pairs"]]
         tickers = list(dict.fromkeys(ticker for _, ticker in pairs))
         answer = language.answer(rest)
         about_these = set(found.tickers) <= set(tickers) and not (found.candidates or found.stranger)
+        if about_these and answer is None and language.is_undecided(rest):
+            return self._reply("clarify", [], "Nothing was deleted, because that was not a clear yes. "
+                               "To delete something, please tell me again exactly what.")
         if answer is None or not about_these:
             return None
         if answer is False:

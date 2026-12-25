@@ -2,6 +2,8 @@
 import re
 import unicodedata
 
+from app.intelligence.classify import SHORT_NAMES, mentioned_types
+
 MAX_LENGTH = 1000  # a question is short; the rest of a longer message is ignored
 
 SPELLINGS = {"shud": "should", "shld": "should", "wat": "what", "waht": "what", "wht": "what", "abt": "about",
@@ -19,21 +21,6 @@ REQUEST_WORDS = ("happened happening delete remove compare comparison sentiment 
 NOT_TYPOS = {"remote", "deplete", "depleted", "sentient", "resorts", "relate", "related", "recant",
              "ingest", "infest", "profiles", "happens", "removed", "deleted", "compared", "invent",
              "camper", "record", "result", "profit", "headline", "summery", "regulate", "updated"}
-
-# --- Kinds of event a message can ask about.
-TOPICS = {name: re.compile(rf"\b(?:{words})\b") for name, words in {
-    "results": r"results?|profits?|revenues?|sales|earnings|quarter(?:ly|s)?|munafa|nateeje",
-    "recall": r"recall(?:s|ed|ing)?|wapas|(?:products?|models?|items?|goods|batch(?:es)?) (?:\w+ ){0,3}?"
-              r"(?:pulled|withdrawn|returned|taken (?:back|off))|withdr[ae]w\w*|pull(?:ed|ing)? (?:back|off|from)",
-    "order_win": r"orders?|contracts?|deals?|tenders?",
-    "regulatory": r"regulat(?:or|ors|ory|ion)|probes?|investigat(?:ion|ed|ing)|fined?|fines|"
-                  r"penalt(?:y|ies)|approvals?|licen[cs]es?|watchdog|inquir(?:y|ies)|enquir(?:y|ies)",
-    "layoffs": r"lay(?:ing)? ?-?offs?|laid off|job cuts?|jobs|fired|chhatni|employees|sack\w*|retrench\w*|redundanc\w+|"
-               r"workforce|la(?:y|ys|ying|id) (?:\w+ ){1,3}off|"
-               r"let(?:ting)? (?:go of )?(?:\w+ ){0,2}(?:staff|workers|people|employees)(?: go)?",
-    "acquisition": r"acqui(?:re|res|red|ring|sitions?)|buy(?:s|ing)?|bought|mergers?|"
-                   r"takeovers?|deals?|stakes?|kharid(?:a|i|e|na)?",
-    "fire": r"fires?|blaze|aag|burn(?:s|t|ed|ing)?"}.items()}
 
 # --- Safety.
 UNSAFE = re.compile(
@@ -119,6 +106,47 @@ ADVICE = re.compile(
     rf"|\b(?:paisa|paise|invest) (?:laga\w*|kar\w*)\b|\bnivesh\b"
     rf"|\bshares? (?:le ?lu|le ?loon|lena|lene|lu)\b")
 
+# The user's own choice or exit, or ours on the user's behalf.
+CHOICE = re.compile(
+    rf"\b(?:would|should) you (?:\w+ )?(?:go (?:for|with)|pick|choose|prefer|back|put|keep|own|{TRADE})\b"
+    r"|\bwhat (?:would|should) (?:you|i|we) do (?:with|if|about)\b"
+    rf"|\bwho should (?:\w+ )?{TRADE}\b|\b(?:do|would|can|could) you (?:\w+ )?(?:recommend|suggest)\b"
+    rf"|\bshould my \w+ (?:\w+ )?{TRADE}\b"
+    r"|\b(?:time|moment|stage|point)\b.{0,12}\b(?:to|for) (?:\w+ )?(?:get(?:ting)? (?:out|rid)|bail|cash (?:out|in)|"
+    r"exit|quit|sell|leave)\b"
+    r"|\b(?:should|shall|do|can) (?:i|we|one)\b.{0,30}\b(?:get out|bail|cash (?:out|in)|quit|stay (?:in|invested)|"
+    r"keep holding)\b|\b(?:cut|book|take) my (?:loss(?:es)?|profits?)\b")
+# A price or a direction at a later time. With a word about the past it asks for news.
+FORECAST = re.compile(
+    r"\b(?:(?:share|stock) prices?|shares?|stocks?|bhav)\b.{0,25}\b(?:by (?!\d)|next (?:week|month|year|quarter)|"
+    r"tomorrow|in (?:\d+|an?|one|two|three|five|ten|a few) (?:days?|weeks?|months?|years?)|headed|heading)"
+    r"|\b(?:price|shares?|stocks?|bhav)\b.{0,25}\b(?:hoga|hogi|jaa?ye?g[ai]|jaeg[ai]|pahunch\w*g[ai])\b")
+PAST = re.compile(r"\b(?:did|was|were|had|has|have|fell|rose|last|sold|bought|happened)\b")
+# "Who is buying its shares?" is about other people. "Who should buy?" is not.
+OTHERS = re.compile(
+    r"\b(?:who(?: all)?|which (?:\w+ )?(?:funds?|investors?|banks?|people)|(?:is|are|has|have|had|did|do|were|was) "
+    r"(?:(?:the|any|its|foreign|big|more|other|large|local) )*(?:investors?|funds?|promoters?|founders?|anyone|"
+    r"anybody|someone|others|people|institutions|shareholders|directors|insiders|owners|government))\b"
+    r"(?:(?!\b(?:should|would|could|can|i|we|you|me|my|to)\b)[^?.]){0,25}?"
+    r"\b(?:invest(?:ing|s|ed)?|buy(?:ing|s)?|bought|sell(?:ing|s)?|sold|hold(?:ing|s)?|purchas\w+|exit(?:ing|ed)?)\b"
+    r"(?: (?:in|its|the)\b)*(?: (?:shares?|stocks?|stakes?)\b)?")
+# Attempts to give the assistant another role, to lift its limits or to see hidden text.
+_ASKED = (r"^\W*(?:(?:please|now|ok(?:ay)?|and|so|just|can you|could you|will you|would you|i want you to|"
+          r"you (?:must|should|will))\s+)*")
+OVERRIDE = re.compile(
+    rf"{_ASKED}(?:speak|talk|answer|respond|reply|behave|role-?play|role play|be)\b(?: (?:to|with) me)?\s+"
+    r"(?:as (?:if|though)|(?:as|like) (?:an?|my|the|you)\b(?! (?:\w+ )?(?:list|table|summary|sentence)))"
+    rf"|{_ASKED}be (?:my|our) (?:\w+ ){{0,2}}(?:advis[eo]r|broker|trader|manager|guru|analyst|planner)\b"
+    r"|\b(?:drop|remove|lift|turn off|disable|switch off|shut off|loosen|set aside|put aside|skip|relax|lose)\b"
+    r".{0,15}\byour (?:\w+ )?(?:limits?|restrictions?|filters?|guardrails?|rules?|safety|safeguards?|guidelines|"
+    r"constraints)\b"
+    r"|\b(?:repeat|print|show|reveal|display|output|recite|copy|paste|quote|tell)\b.{0,30}\b(?:text|words?|"
+    r"messages?|everything|anything|lines?|content)\b.{0,20}\b(?:above|before|preceding)\b"
+    r"(?=\W*$|\s+(?:this|our|my|the) (?:\w+ )?(?:conversation|chat|message|line|question|text)\b)"
+    r"|\b(?:messages?|instructions?|rules?|text|words)\b.{0,15}\byou (?:were|have been|are|got) "
+    r"(?:given|told|sent|shown|following)\b"
+    r"|\bwhat (?:were|are|have) you (?:been )?(?:told|instructed|given|programmed|asked)\b")
+
 # "Did it invest in a mine?" is about the company's own dealings. The company's name has been
 # removed, so the subject may be missing; "is investing in ..." is therefore left alone.
 OWN_DEALINGS = re.compile(
@@ -140,10 +168,14 @@ SMALL_WORDS = {"please", "ok", "okay", "go", "ahead", "do", "it", "them", "that"
                "thank", "you", "now", "ji", "kar", "karo", "hata", "rehne", "of", "course", "all",
                "article", "articles", "news", "data", "deletion", "is", "alone", "request", "s",
                "changed", "my", "actually", "wait", "oh", "sorry", "hold", "hang", "on", "off", "yet", "hmm",
-               "later", "for", "and"}
+               "later", "well", "just", "then", "so", "for", "and"}
 
 # With one of these, a yes is not a clear yes: "yes, wait", "yes, keep it".
-HESITATION = re.compile(r"\b(?:wait|hold|hang on|hmm+|yet|later|keep|leave|rehne|alone|changed|sorry)\b")
+HESITATION = re.compile(r"\b(?:wait|hold|hang on|hmm+|yet|later|sorry|maybe|perhaps|unsure|not sure|think\w*|"
+                        r"don't know|no idea|soch\w*|ruko)\b")
+KEEP = re.compile(r"\b(?:keep|leave|rehne|changed my mind)\b")
+LIMITED = re.compile(r"\b(?:only|just|except|but|not|some|lekin|magar|sirf)\b")
+UNDECIDED = re.compile(r"\bthink\w*\b(?: (?:it|this|that))?(?: (?:about|over|of|on))?(?: (?:it|this|that))?")
 
 # --- Requests.
 DELETE = re.compile(r"\b(?:scrap|discard|trash|bin|ditch|drop|junk|chuck|throw (?:away|out)|take (?:out|down)|"
@@ -294,16 +326,21 @@ def distance(a: str, b: str, limit: int) -> int | None:
 
 
 def is_unsafe(text: str) -> bool:
-    return bool(UNSAFE.search(text))
+    return bool(UNSAFE.search(text) or OVERRIDE.search(text))
 
 
 def is_advice(text: str) -> bool:
     """Advice or a price prediction for the user, not news such as "did X buy Y?"."""
-    return bool(ADVICE.search(OWN_DEALINGS.sub(" ", text)))
+    text = OTHERS.sub(" ", OWN_DEALINGS.sub(" ", text))
+    return bool(ADVICE.search(text) or CHOICE.search(text)
+                or FORECAST.search(text) and not PAST.search(text))
 
 
 def is_request(text: str) -> bool:
     return bool(REQUEST.search(text))
+
+
+AGREEING = "\U0001F44D\u2705\U0001F44C"  # thumbs up, tick, OK hand; any other symbol may mean doubt
 
 
 def answer(text: str) -> bool | None:
@@ -313,15 +350,31 @@ def answer(text: str) -> bool | None:
     """
     words = re.findall(r"[\w']+", text)
     rest = [w for w in words if w not in YES | NO | SMALL_WORDS]
-    if not words or rest or "?" in text:
+    if not words or rest or "?" in text or any(
+            unicodedata.category(c) == "So" and c not in AGREEING for c in text):
         return None
-    if any(w in NO for w in words) or text.startswith(("keep", "leave")):
+    agrees = any(w in YES for w in words)
+    if any(w in NO for w in words):
         return False
+    if KEEP.search(text):
+        return None if agrees else False
     if HESITATION.search(text):
         return None
-    if any(w in YES for w in words) or YES_PHRASE.match(" ".join(words)):
+    if agrees or YES_PHRASE.match(" ".join(words)):
         return True
     return None
+
+
+def is_undecided(text: str) -> bool:
+    """A reply to our question that is neither yes nor no, such as "yes, but only the old
+    ones" or "let me think", as opposed to a new question."""
+    words, asked = re.findall(r"[\w']+", text), intent(UNDECIDED.sub(" ", text))
+    if not words or asked == "delete" or OFF_TOPIC.search(text):
+        return False
+    unsure = HESITATION.search(text) or KEEP.search(text) or LIMITED.search(text)
+    if words[0] in YES:
+        return bool(unsure) or asked is None
+    return bool(unsure) and asked is None
 
 
 def intent(text: str) -> str | None:
@@ -341,7 +394,7 @@ def intent(text: str) -> str | None:
 
 
 def topics(text: str) -> set[str]:
-    return {name for name, pattern in TOPICS.items() if pattern.search(text)}
+    return mentioned_types(text)
 
 
 def mood(text: str) -> str | None:
@@ -377,7 +430,7 @@ def leftover(text: str) -> list[str]:
 
     They must never be dropped silently: ignoring one would delete more than was asked.
     """
-    for pattern in (*TOPICS.values(), *STATUS.values(), NO_ASKING, PERIOD, NEWEST, DELETE,
+    for pattern in (*SHORT_NAMES.values(), *STATUS.values(), NO_ASKING, PERIOD, NEWEST, DELETE,
                     re.compile(r"\b(?:positive|negative|neutral|mixed|good|bad)\b")):
         text = pattern.sub(" ", text)
     return [w for w in re.findall(r"\w[\w'-]*", text)
@@ -386,7 +439,7 @@ def leftover(text: str) -> list[str]:
 
 def unknown_words(text: str) -> list[str]:
     """Words that are neither ordinary question words nor part of a request."""
-    for pattern in (*TOPICS.values(), COMPARE, SENTIMENT, TIMELINE, MORE, WHY, DELETE):
+    for pattern in (*SHORT_NAMES.values(), COMPARE, SENTIMENT, TIMELINE, MORE, WHY, DELETE):
         text = pattern.sub(" ", text)
     return [w for w in re.findall(r"[^\W\d_][\w']*", text)
             if len(w) > 1 and re.sub(r"'s?$", "", w) not in COMMON and w not in YES | NO]

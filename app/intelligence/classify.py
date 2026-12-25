@@ -29,7 +29,7 @@ AUTHORITY = (r"(?:(?:safety|aviation|competition|tax|food|health|port|environmen
              r"(?:ministry|tribunal|court|government))")
 OFFICIALS = (r"(?:(?:customs|tax|excise|police|enforcement|revenue|safety|food|drugs?|government|labour)\s+"
              r"(?:officers|officials|inspectors|authorit(?:y|ies)|department|agents|sleuths|investigators)|"
-             r"police|inspectors)")
+             r"police|inspectors|investigators)")
 ACTIONS = (r"(?:approv\w+|clear(?:ed|s|ance)|go-?ahead|green light|nod|reject\w*|refus\w+|bann?(?:ed|s)?|"
            r"suspend\w*|inspect\w*|penalis\w+|rul(?:ed|es|ing)|shut|clos(?:ed|es)|revok\w+|question(?:ed|s)|summon\w*|reprimand\w*|"
            r"(?:order(?:ed|s)|allow(?:ed|s)|permit(?:ted|s)|direct(?:ed|s)|instruct(?:ed|s)|told|barred|"
@@ -64,6 +64,7 @@ TYPES = [(name, re.compile(pattern, re.I)) for name, pattern in (
                 rf"\b{STAFF}\b"
                 rf"|\b(?:shed(?:s|ding)?|trim(?:s|med|ming)?|reduc(?:e|es|ed|ing)|dismiss(?:es|ed|ing)?)\b"
                 rf"[^;]{{0,30}}\b(?:jobs|workforce|staff|employees|workers|headcount)\b"
+                rf"|\b{STAFF} (?:(?:was|were|is|are|be|been|being) )+(?:cut|axed|eliminated|slashed|shed)\b"
                 rf"|\b(?:workforce|staff|headcount|manpower|job) (?:reductions?|cut(?:s|backs?)?)\b"
                 rf"|\blet(?:s|ting)? go (?:of )?[^;.]{{0,25}}\b{STAFF}\b"
                 rf"|\blet(?:s|ting)?\b[^;.]{{0,25}}\b{STAFF} go\b(?! (?:home|early|on|to|back|ahead))"
@@ -141,6 +142,54 @@ TYPES = [(name, re.compile(pattern, re.I)) for name, pattern in (
                 r"|\b(?:swung|swing\w*|return\w*|slip\w*|turn\w*) (?:back )?(?:in)?to (?:a )?(?:\w+ )?(?:loss|profit)\b"
                 r"|\bin the black\b|\b(?:broke|break\w*) even\b|\bturned profitable\b"),
 )]
+# How people name each kind of event in a short question. An article needs more evidence than
+# one word, so only chat uses these, together with every pattern above.
+SHORT_NAMES = {name: re.compile(rf"\b(?:{words})\b", re.I) for name, words in {
+    "results": r"results?|profits?|profitab\w+|loss(?:es)?|revenues?|income|sales|earnings|turnover|"
+               r"quarter(?:ly|s)?|munafa|nuksan|ghata|bikri|kamai|nateeje",
+    "recall": r"recall(?:s|ed|ing)?|wapas|withdr[ae]w\w*|pull(?:ed|ing)? (?:back|off|from)|"
+              r"(?:send|sent|sending|give|gave|bring|brought) (?:\w+ ){0,3}back|"
+              r"(?:products?|models?|items?|goods|batch(?:es)?) (?:\w+ ){0,3}?"
+              r"(?:pulled|withdrawn|returned|taken (?:back|off))",
+    "order_win": r"orders?|contracts?|deals?|tenders?|theka",
+    "regulatory": r"regulat(?:or|ors|ory|ion)|probes?|investigat(?:ion|ed|ing)|fined?|fines|raid(?:s|ed)?|"
+                  r"penalt(?:y|ies)|penalised|approvals?|licen[cs]es?|watchdog|inquir(?:y|ies)|enquir(?:y|ies)|"
+                  r"jurmana|jaanch",
+    "layoffs": rf"lay(?:ing)? ?-?offs?|laid off|job cuts?|jobs|fired|chhatni|employees|sack\w*|retrench\w*|"
+               rf"redundan\w+|downsiz\w+|workforce|la(?:y|ys|ying|id) (?:\w+ ){{1,3}}off|"
+               rf"let(?:ting)? (?:go of )?(?:\w+ ){{0,2}}(?:staff|workers|people|employees)(?: go)?|"
+               rf"{STAFF} (?:\w+ ){{0,4}}let go",
+    "acquisition": rf"acqui(?:re|res|red|ring|sitions?)|buy(?:s|ing)?|bought|mergers?|"
+                   rf"takeovers?|deals?|stakes?|kharid(?:a|i|e|na)?|"
+                   rf"(?:pay|paid|paying) for (?:\w+ ){{0,3}}{BUSINESS}",
+    "fire": r"fires?|blaze|flames|aag|burn(?:s|t|ed|ing)?"}.items()}
+
+
+def mentioned_types(text: str) -> set[str]:
+    """Every kind of event a question may be about."""
+    return {name for name, pattern in (*TYPES, *SHORT_NAMES.items()) if pattern.search(text)}
+
+
+# --- Negation. A negative word counts when it directly governs the event: at most three words
+# before it, and not through a preposition or another verb ("no one was hurt in the fire",
+# "did not say why it recalled", "did not hesitate to buy").
+_NOT = (r"(?:\b(?:not|never|no|cannot)\b|n't\b)"
+        r"(?!\s+(?:only|just|merely|simply|longer|until|because|yet|doubt|wonder|surprise|secret|matter)\b)")
+_BETWEEN = (r"(?:\s+(?!(?:in|at|by|from|after|until|before|of|on|over|for|with|under|during|about|why|how|"
+            r"what|when|where|who|which|that|if|while|as|but|and|or|than|because|say|said|says|den(?:y|ied)|"
+            r"confirm\w*|comment\w*|explain\w*|know\w*|rul(?:e|ed)|hesitat\w+|stop\w*|fail\w*|regret\w*|"
+            r"delay\w*|prevent\w*|avoid\w*|complet\w+|clos(?:e|ed)|finali\w+)\b)[\w'-]+){0,3}")
+NEGATED = re.compile(rf"{_NOT}{_BETWEEN}\s*$", re.I)
+NEGATED_INSIDE = re.compile(r"\bno (?:[\w-]+ )?[\w-]+$", re.I)  # "cut no jobs"
+# The word "regulator" is not an action, so here the action itself must be negated.
+_SANCTION = (r"(?:fine[ds]?|penalis\w+|penalt(?:y|ies)|investigat\w+|prob(?:e|es|ed)|inquir(?:y|ies)|"
+             r"enquir(?:y|ies)|raid\w*|ban(?:ned|s)?|suspend\w*|sued)")
+NO_ACTION = re.compile(rf"{_NOT}{_BETWEEN}\s+{_SANCTION}\b", re.I)
+ACTION = re.compile(rf"\b(?:{_SANCTION}|{ACTIONS})\b", re.I)
+# Tried without success: the event never happened, and nobody is denying a claim either.
+FAILED = re.compile(r"(?:(?<!not )(?<!never )\bfail(?:ed|s|ing)? to|\bunable to|\bcould(?: not|n't))"
+                    r"\s+(?:[\w-]+\s+){0,2}$", re.I)
+
 NO_ORDER = re.compile(r"\b(?:lost|loses?|losing|cancel\w*|terminat\w*|place[sd]?|placing)\b"
                       r"[^;]{0,40}\b(?:orders?|contracts?|deals?)\b", re.I)
 # What follows these is the background to the news, not the news.
@@ -158,16 +207,18 @@ DENIAL = re.compile(
     r"fiction|nonsense|mischievous|imaginary)|(?:is|are|was) (?:untrue|not true|not for sale)|"
     r"afwah|jhooth\w*|(?:does|do|did) not (?:plan|intend)|not (?:planning|considering|pursuing)|"
     r"inkar|khandan)\b", re.I)
+_NOT_DENIED = r"(?:\b(?:not|never)|n't)\s+(?:den(?:y|ied)|dismiss(?:ed)?|refuted?|rul(?:e|ed) out)\b"
 # "Denied approval" is an outcome and "denied wrongdoing" leaves the event standing.
 NOT_DENIAL = re.compile(
     r"\b(?:den(?:y|ies|ied|ying)|refut\w+)\s+(?:\w+\s+){0,2}?(?:approval|permission|licen[cs]e|"
-    r"clearance|bail|wrongdoing|allegations|charges|liability)\b|\b(?:was|were|been) denied\b", re.I)
+    r"clearance|bail|wrongdoing|allegations|charges|liability)\b|\b(?:was|were|been) denied\b"
+    rf"|{_NOT_DENIED}", re.I)
 RUMOUR = re.compile(
     r"\b(?:in (?:\w+ )?talks|reportedly|sources?|(?:people|persons?|bankers|insiders) (?:familiar|aware|briefed|with knowledge)|rumou?r\w*|"
     r"(?:believed|understood|thought|tipped) to (?:be|have)|market (?:chatter|buzz|talk|gossip)|whispers?|"
     r"speculat\w+|(?<!not )reports sa(?:y|id)|unconfirmed|(?:not|yet to|declined to) confirm\w*|said to be|"
     r"(?:consider|explor|weigh|mull)(?:s|ing)|eye(?:s|ing)|kathit\w*|charcha|sutron?|"
-    r"ho sakt[aie]|khabar hai)\b", re.I)
+    rf"ho sakt[aie]|khabar hai)\b|{_NOT_DENIED}", re.I)
 POSSIBLE = re.compile(r"\b(?:may|might|could|likely to)\s+(?:\w+\s+){0,2}$")
 CONFIRMED = re.compile(r"(?<!not )(?<!un)(?<!yet to )(?<!declined to )\bconfirm(?:s|ed)\b", re.I)
 
@@ -189,17 +240,33 @@ CORRECTION = re.compile(
 
 def event_type(texts: Sequence[str], background_too: bool = True) -> tuple[str, int | None]:
     """The main event and the index of the text that states it. The first text with
-    an event in the foreground decides; a background event is used only if alone."""
-    background = None
+    an event in the foreground decides. Then come events the article says are not so
+    (see `status`), and last those that are only background."""
+    background = negated = None
     for index, text in enumerate(texts):
         for name, pattern in TYPES:
             for match in pattern.finditer(text):
                 if name == "order_win" and NO_ORDER.search(text):
                     continue
+                if name not in ("results", "regulatory") and FAILED.search(text[:match.start()]):
+                    continue
+                if _is_negated(name, text, match):
+                    if name != "order_win":  # an order that was not won is no event at all
+                        negated = negated or (name, index)
+                    continue
                 if not BACKGROUND.search(text[:match.start()]):
                     return name, index
                 background = background or (name, index) if background_too else None
-    return background or ("other", None)
+    return negated or background or ("other", None)
+
+
+def _is_negated(name: str, text: str, match: re.Match) -> bool:
+    if name == "results":  # "sales did not rise" is still a report of results
+        return False
+    if name == "regulatory":
+        rest, negated = NO_ACTION.subn(" ", text)  # "fined it but did not ban it" is a fine
+        return bool(negated) and not ACTION.search(rest)
+    return bool(NEGATED.search(text[:match.start()]) or NEGATED_INSIDE.search(match.group()))
 
 
 def status(kind: str, event_text: str, all_texts: Sequence[str]) -> str:
@@ -208,6 +275,10 @@ def status(kind: str, event_text: str, all_texts: Sequence[str]) -> str:
     for text in all_texts:
         text = NOT_DENIAL.sub(" ", text)
         if any(not EARLIER.search(text[:m.start()]) for m in DENIAL.finditer(text)):
+            return "denied"
+    if kind in dict(TYPES):
+        matches = list(dict(TYPES)[kind].finditer(event_text))
+        if matches and all(_is_negated(kind, event_text, match) for match in matches):
             return "denied"
     if any(CONFIRMED.search(text) for text in all_texts):
         return "confirmed"
@@ -218,6 +289,11 @@ def status(kind: str, event_text: str, all_texts: Sequence[str]) -> str:
                        for m in pattern.finditer(event_text)):
         return "rumour"
     return "confirmed"
+
+
+# A headline that is only a label. "Markets fear a correction" is not one.
+CORRECTION_LABEL = re.compile(r"^\W*(?:correction|clarification|corrigendum|erratum)\b"
+                              r"(?=\W*$|\s*[:–—-]|\s+(?:to|on|notice)\b)", re.I)
 
 
 def is_correction(texts: Sequence[str]) -> bool:

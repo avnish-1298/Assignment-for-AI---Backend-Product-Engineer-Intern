@@ -16,6 +16,12 @@ BUSINESS = re.compile(
 # After an alias, a capitalised word outside this list suggests a different company.
 AFTER_NAME = {"shares", "stock", "group", "limited", "ltd", "inc", "chief", "chairman",
               "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"}
+# "Falcon's hotel" is the company's; "a falcon's nest" and "Maria Falcon's shop" are not.
+PREMISES = re.compile(
+    r"['’]s\s+((?:[\w-]+\s+){0,2}?)(?:hotels?|kitchen|shops?|stores?|offices?|warehouses?|mills?|godowns?|"
+    r"depots?|showrooms?|studios?|branch(?:es)?|outlets?|headquarters|premises|site|building|laborator(?:y|ies)|"
+    r"lab|labs|fleet|website|app)\b")
+PERSON = re.compile(r"\b(?!(?:The|A|An|At|In|On|From|For|But|And|To|Of|By|After|When)\s)[A-Z][a-z]+\s+$")
 ASIDE = re.compile(r"\b(?:unlike|than|like|compared (?:to|with))\s+$", re.I)
 
 
@@ -82,7 +88,7 @@ class CompanyIndex:
                 if ASIDE.search(text[:match.start]):
                     unclear = True
                     continue
-                ticker = _choose(text, match, certain)
+                ticker = _choose(text, match, certain) or _owner(text, match, texts)
                 if ticker:
                     found.append((match.start, match.end, ticker))
                 else:
@@ -93,6 +99,20 @@ class CompanyIndex:
 
 def _key(name: str) -> str:
     return " ".join(re.split(r"[\s-]+", name.strip())).lower()
+
+
+def _owner(text: str, match: Match, texts: Sequence[str]) -> str | None:
+    """The company in "Falcon's Pune hotel". A capitalised word in between may be part of
+    another name ("Falcon's Nest hotel"), so it must also occur without the name."""
+    owned = PREMISES.match(text[match.end:])
+    if not (owned and match.is_alias and len(match.tickers) == 1 and match.end > match.start
+            and text[match.start].isupper()) or PERSON.search(text[:match.start]):
+        return None
+    alias = re.escape(text[match.start:match.end])
+    for word in re.findall(r"\b[A-Z][\w-]*", owned[1]):
+        if not any(re.search(rf"(?<!{alias}['’]s )\b{word}\b", t) for t in texts):
+            return None
+    return next(iter(match.tickers))
 
 
 def _choose(text: str, match: Match, certain: set[str]) -> str | None:
