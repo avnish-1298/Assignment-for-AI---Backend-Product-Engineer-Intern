@@ -1,0 +1,46 @@
+# event type | tone | main figure (0 for none) | text. Tone: + positive, - negative, 0 neutral, m mixed.
+recall|-|2700|Zorbex Motors recalled 2,700 pressure cookers because the lid can open under pressure.
+recall|-|0|Zorbex Motors has withdrawn a baby shampoo from shops after it caused rashes.
+recall|-|15000|Zorbex Motors is calling back 15,000 cars to replace a faulty fuel pump.
+recall|-|400|Zorbex Motors asked buyers to send back 400 drones whose batteries swell.
+recall|0|0|Zorbex Motors denied reports that it is recalling its fridges.
+layoffs|-|500|Zorbex Motors will cut 500 jobs as orders dry up.
+layoffs|-|130|Zorbex Motors let 130 workers go at its Kanpur plant.
+layoffs|-|0|Zorbex Motors is laying off part of its night shift.
+layoffs|-|85|Zorbex Motors showed 85 office staff the door this month.
+layoffs|-|1000|Zorbex Motors is considering cutting 1,000 posts, sources said.
+fire|-|0|A fire gutted a Zorbex Motors warehouse in Surat on Sunday.
+fire|-|0|Zorbex Motors stopped work at a mill after a blaze in the boiler room.
+fire|-|0|Part of a Zorbex Motors showroom burned down before firefighters arrived.
+fire|-|0|An overnight fire has destroyed the Zorbex Motors test centre.
+acquisition|0|240|Zorbex Motors has bought battery maker Fenwick Cells for 240 crore.
+acquisition|0|0|Zorbex Motors is in talks to acquire a chain of garages, sources said.
+acquisition|0|0|Zorbex Motors sold its tyre unit to a rival.
+acquisition|0|0|Zorbex Motors has taken a 30% stake in a delivery start-up.
+acquisition|0|0|Zorbex Motors and Fenwick Cells have agreed to combine their businesses.
+order_win|+|175|Zorbex Motors won a 175 crore order for ambulances from the state government.
+order_win|+|0|Zorbex Motors has been selected to supply buses to Chennai.
+order_win|+|52|Zorbex Motors bagged a contract worth 52 crore to repair railway coaches.
+order_win|+|0|Zorbex Motors beat three foreign firms to a contract for airport trucks.
+order_win|+|0|The city council awarded its waste collection contract to Zorbex Motors.
+regulatory|-|6|The competition commission fined Zorbex Motors 6 crore for fixing prices.
+regulatory|-|0|The safety regulator has opened an investigation into Zorbex Motors.
+regulatory|+|0|The transport ministry approved the new Zorbex Motors electric bus.
+regulatory|-|0|Zorbex Motors was refused a licence to run ferries.
+regulatory|-|0|Tax inspectors raided a Zorbex Motors office in Delhi.
+results|+|95|Zorbex Motors reported a net profit of 95 crore, up 18% on last year.
+results|-|37|Zorbex Motors posted a quarterly loss of 37 crore as demand weakened.
+results|-|0|Zorbex Motors sales dropped 11% in the June quarter.
+results|m|0|Zorbex Motors revenue grew 9% but profit slipped 4%.
+results|0|310|Zorbex Motors reported quarterly revenue of 310 crore.
+other|0|0|Zorbex Motors will move into a new head office in Gurugram next spring.
+other|0|0|Zorbex Motors named Anita Rao as its marketing head.
+other|0|0|Zorbex Motors launched an electric scooter with a longer range.
+other|+|0|Zorbex Motors won a national award for road safety work.
+other|-|0|Workers at Zorbex Motors went on strike over overtime.
+other|0|0|Zorbex Motors is offering free driving lessons to students.
+recall|-|700|Zorbex Motors ne 700 scooter wapas bulaye.
+layoffs|-|110|Zorbex Motors ne 110 karmachariyon ko naukri se nikala.
+results|+|0|Zorbex Motors ka munafa is timahi 14% badha.
+order_win|+|80|Zorbex Motors ko 80 crore ka order mila.
+regulatory|-|3|Zorbex Motors par 3 crore ka jurmana lagaya gaya.

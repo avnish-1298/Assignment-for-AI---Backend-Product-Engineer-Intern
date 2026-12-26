@@ -107,10 +107,10 @@ Expected: no failures, and 1 expected failure (`xfailed`) for a known gap: sarca
 .venv/bin/python evals/run_generalisation.py --holdout # holdout, see below
 ```
 
-**What the numbers mean.** The only honest estimate for new wording is the first run of `run_unseen.py`, on cases
-written after the code was frozen: **18 of 30** articles and **23 of 30** messages. The command prints more now,
-because those cases were then added to the classifier's training sentences and the chat rules were corrected.
-All the other sets were used in the same way earlier, so they only show that nothing broke.
+**What the numbers mean.** Only cases the code has not been improved on say something about new wording. Those are the
+first runs of rounds 2 and 3 in `evals/unseen/`, listed in the [README](README.md#accuracy). Round 3 is what
+`run_unseen.py` prints. Round 2 (`--round 2`) prints more than its first-run score now, because its cases were then used
+to improve the code, as all the older sets were.
 
 `run_generalisation.py` prints every failure and exits with code 1 if there is one, so that code is
 expected for `--blind` and `--holdout`. [NOTES.md](NOTES.md) explains what each score means.

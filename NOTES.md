@@ -40,20 +40,24 @@ company, and I could not have measured it without a key.
 
 ## Measured results
 
-**On new wording.** The cases were written after the code was frozen, and each version ran on them once:
+**On unseen cases.** Each round was written after the code it tests was frozen, and these are first runs:
 
-| `evals/unseen/` | Before (commit `231b037`) | With the classifier |
-|---|---|---|
-| Articles, event, tone and figure all right | 12 of 30 | **18 of 30** |
-| Event type | 15 of 30 | 22 of 30 |
-| Tone | 16 of 30 | 22 of 30 |
-| Main figure | 27 of 30 | 28 of 30 |
-| Chat intent | 22 of 30 | **23 of 30** |
+| | Round 2, before the classifier | Round 2 | Round 3, before | Round 3 | Rounds 2 and 3 |
+|---|---|---|---|---|---|
+| Article: event, tone and figure all right | 12 of 30 | **18 of 30** | 42 of 45 | **42 of 45** | 60 of 75 (80%) |
+| Event type | 15 of 30 | 22 of 30 | 43 of 45 | 43 of 45 | 65 of 75 (87%) |
+| Tone | 16 of 30 | 22 of 30 | 43 of 45 | 42 of 45 | 64 of 75 (85%) |
+| Main figure | 27 of 30 | 28 of 30 | 44 of 45 | 44 of 45 | 72 of 75 (96%) |
+| Chat intent | 22 of 30 | **23 of 30** | 43 of 45 | **44 of 45** | 67 of 75 (89%) |
 
-So articles improved clearly and chat hardly did. The set is small, and it has the same author as the code, so cases by
-someone else could score lower. One rule was added after the first run: the classifier now ignores texts that are too unlike
-its training sentences, because it guessed wildly on real headlines. It costs one case (19 became 18), which the table includes. Afterwards these cases were used too: the article sentences became training examples and
-three kinds of chat failure were fixed. The numbers that the script prints now are therefore higher and are not an estimate.
+"Before" is commit `231b037`. Round 2 has deliberately unusual wording and round 3 ordinary news wording. So the rules were
+already good at ordinary news, and the classifier helps with the unusual. The combined figure depends on this mix: a
+feed with stranger wording scores nearer to round 2. The rounds are small and have the same author as the code.
+
+Round 2 was used afterwards: its sentences became training examples and some chat rules were fixed. So the script prints more
+for it now. One rule was also added after its first run: the classifier ignores texts too unlike its training
+sentences, because it guessed wildly on real headlines. That cost one article (19 became 18), which the table includes.
+Round 1 tested earlier attempts and led to the classifier; it is not counted.
 
 **On sets that were used to improve the code**, which only shows that nothing broke:
 

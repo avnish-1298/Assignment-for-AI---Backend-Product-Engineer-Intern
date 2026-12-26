@@ -1,4 +1,6 @@
-"""Score sentences and messages written after the rules were frozen: python evals/run_unseen.py [--app FOLDER]
+"""Score sentences and messages written after the rules were frozen: python evals/run_unseen.py [--round N] [--app FOLDER]
+
+Round 3 is the newest. Rounds 1 and 2 were later used to improve the code, so they are no longer unseen.
 
 --app scores another version of the code, for example an older commit unpacked with
 `git archive <commit> app | tar -x -C FOLDER`, so that two versions meet the same cases.
@@ -17,7 +19,8 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app import ingest  # noqa: E402
 from app.main import create_app  # noqa: E402
 
-UNSEEN = ROOT / "evals" / "unseen"
+ROUND = sys.argv[sys.argv.index("--round") + 1] if "--round" in sys.argv else "3"
+UNSEEN = ROOT / "evals" / "unseen" / f"round{ROUND}"
 FEED = json.loads((ROOT / "evals" / "holdout" / "feed.json").read_text())
 COMPANY = {"ticker": "ZORB", "name": "Zorbex Motors", "aliases": ["Zorbex"]}
 TONES = {"0": "neutral", "+": "positive", "-": "negative", "m": "mixed"}
