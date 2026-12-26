@@ -46,6 +46,25 @@ curl -X POST localhost:8000/chat -H 'Content-Type: application/json' \
 
 Ingesting takes about ten seconds, because the supplied feed stalls and limits requests on purpose.
 
+## Optional: Load live news from GDELT DOC 2.0
+
+No API key is required. With the service running on port 8000:
+
+```bash
+curl -X POST localhost:8000/ingest/gdelt
+curl -X POST localhost:8000/ingest/gdelt -H 'Content-Type: application/json' \
+     -d '{"companies": [{"ticker": "AAPL", "name": "Apple", "aliases": ["Apple Inc"]}], "timespan": "7d", "max_records": 250}'
+```
+
+`max_records` is how many headlines to ask for (at most 250). Only those that name one of the companies are
+stored, so `stored` is much smaller. Without a body, the seven companies in `app/gdelt.py` are used.
+
+GDELT often answers "rate limited" for a while after earlier requests from the same address. The service then
+waits and tries again, so a call can take a few minutes, and it returns 502 with nothing stored if GDELT keeps
+refusing. Wait some minutes before trying again.
+
+Or pass a GDELT DOC 2.0 URL directly to `POST /ingest`.
+
 ## Run without Docker
 
 ```bash
@@ -75,12 +94,12 @@ python3 -m venv .venv                              # once
 .venv/bin/python -m pytest
 ```
 
-Expected: no failures, and 2 expected failures (`xfailed`) for two known gaps: two events in one
-article, and sarcasm.
+Expected: no failures, and 1 expected failure (`xfailed`) for a known gap: sarcasm.
 
 ## Evaluate
 
 ```bash
+.venv/bin/python evals/run_unseen.py                   # the newest set, see below
 .venv/bin/python evals/run_articles.py                 # 63 article cases
 .venv/bin/python evals/run_chat.py                     # 90 conversations
 .venv/bin/python evals/run_generalisation.py           # development set and second feed
@@ -88,10 +107,10 @@ article, and sarcasm.
 .venv/bin/python evals/run_generalisation.py --holdout # holdout, see below
 ```
 
-The holdout has two results. **39 of 79** is the original baseline: the first run, on cases the rules had
-never seen, with the code of commit `2e1dc11`. **58 of 79** is what the command prints now. Between the two,
-the rules were changed after studying the failures, so the holdout is development data and 58 is not an
-estimate for new wording.
+**What the numbers mean.** The only honest estimate for new wording is the first run of `run_unseen.py`, on cases
+written after the code was frozen: **18 of 30** articles and **23 of 30** messages. The command prints more now,
+because those cases were then added to the classifier's training sentences and the chat rules were corrected.
+All the other sets were used in the same way earlier, so they only show that nothing broke.
 
 `run_generalisation.py` prints every failure and exits with code 1 if there is one, so that code is
 expected for `--blind` and `--holdout`. [NOTES.md](NOTES.md) explains what each score means.

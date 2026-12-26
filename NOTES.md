@@ -19,64 +19,69 @@ returns 502 and the old data stays as it was. I rejected saving page by page, be
 would leave a mix of old and new data that looks complete. The price is that the whole feed has to fit in
 memory.
 
-## Why rules only
+## Rules first, a small classifier second, no LLM
 
-The service never calls an LLM, for articles or for chat. There is only one mode, so I have no second
-score to compare it with.
+**When an LLM is called: never.** There is one mode, with or without a key, so there is no second score to compare.
 
-I had a design for an optional LLM fallback, but decided not to build it. The service has to work without
-a key, so the rules were needed anyway. An LLM would also need timeouts, checks on its output, a cache and
-new unseen test cases before I could trust it, and it would send article and chat text to another company.
+1. **Rules** read every article and message. They are precise, and each can be read and corrected.
+2. **A classifier** (`app/intelligence/learned.py`) answers only when no rule finds an event in an article, or
+   no word list finds a tone. It is naive Bayes over pieces of words (three to five letters), about 40 lines of
+   plain Python. It learns from about 580 labelled sentences in `training/articles.txt` in a fraction of a second.
+   It must beat "other" by a clear margin, chosen by cross-validation, or the answer stays "other". A text with too few familiar pieces is not judged at all.
+3. **Chat** uses rules only. The same classifier was tried there and was worse (17 of 33 messages).
 
-I know what this costs: the rules only understand wording close to what they were written for.
+Why the classifier: I first added a second set of looser patterns. That took the old holdout from 58 to 79 of 79, but on
+sentences it had never seen it found no more event types than before (14 of 40 both times). The patterns had only learned
+my own test cases. The classifier found 34 of the same 40 in a first trial, so the patterns were deleted.
+
+Also rejected: word-vector models (no better here, and up to a 500 MB download) and an LLM. An LLM would probably
+understand new wording best. But it needs a key, timeouts, checks on its output and a cache, it sends text to another
+company, and I could not have measured it without a key.
 
 ## Measured results
 
-Every set has now been used to change the rules, so the current scores show only that nothing broke. For
-the first three, the expected answers were written before the first run and never changed. Their
-score while unseen is what says something about new wording.
+**On new wording.** The cases were written after the code was frozen, and each version ran on them once:
+
+| `evals/unseen/` | Before (commit `231b037`) | With the classifier |
+|---|---|---|
+| Articles, event, tone and figure all right | 12 of 30 | **18 of 30** |
+| Event type | 15 of 30 | 22 of 30 |
+| Tone | 16 of 30 | 22 of 30 |
+| Main figure | 27 of 30 | 28 of 30 |
+| Chat intent | 22 of 30 | **23 of 30** |
+
+So articles improved clearly and chat hardly did. The set is small, and it has the same author as the code, so cases by
+someone else could score lower. One rule was added after the first run: the classifier now ignores texts that are too unlike
+its training sentences, because it guessed wildly on real headlines. It costs one case (19 became 18), which the table includes. Afterwards these cases were used too: the article sentences became training examples and
+three kinds of chat failure were fixed. The numbers that the script prints now are therefore higher and are not an estimate.
+
+**On sets that were used to improve the code**, which only shows that nothing broke:
 
 | Set | While unseen | Now |
 |---|---|---|
-| Holdout (`evals/holdout/`) | **39 of 79 (49.4%)** | 58 of 79 |
+| Holdout (`evals/holdout/`) | 39 of 79 | 78 of 79 |
 | Former blind set (`evals/blind/`) | 51 of 81 | 80 of 81 |
 | Development set (`evals/generalisation/`) | 72 of 94 | 94 of 94 |
-| Article cases (`evals/article_cases.json`) | written with the rules | 61 of 63 |
+| Article cases (`evals/article_cases.json`) | written with the rules | 62 of 63 |
 | Chat conversations (`evals/chat_cases.json`) | written with the rules | 90 of 90 |
 
-**39 of 79 is the last honest estimate for new wording.** It is the score of commit `2e1dc11`.
-After that I changed the rules again, using the holdout failures. I can't say how much this helped on
-unseen wording without a new set.
-
-The former blind set shows why the unseen scores matter more. After one round of changes it went from 51 to 80 of 81, but on the holdout, which was still unseen, the same changes only
-moved the score from 38 to 39 of 79.
-
-On the holdout:
-
-| Metric | While unseen | Now |
-|---|---|---|
-| Company identification | 41 of 42 | 42 of 42 |
-| Event type | 25 of 40 | 26 of 40 |
-| Event status | 39 of 40 | 40 of 40 |
-| Value | 35 of 40 | 36 of 40 |
-| Sentiment | 28 of 42 | 32 of 42 |
-| Quote is exact | 41 of 41 | 42 of 42 |
-| Chat intent | 38 of 54 | 48 of 54 |
-| Chat company | 50 of 54 | 52 of 54 |
-| Deletion conversations | 1 of 5 (nothing wrongly deleted) | 4 of 5 |
-
-All sets have the same author as the rules, so cases by someone else could score differently.
-[evals/REPORT.md](evals/REPORT.md) has the counting rules and every failure.
+[evals/REPORT.md](evals/REPORT.md) has the counting rules and the failures.
 
 ## Known limits
 
-- **Unfamiliar wording** usually becomes event `other` with a neutral tone.
+- **Unfamiliar wording** can become event `other` with a neutral tone, or a wrong guess. In cross-validation the
+  classifier turned about one in five ordinary sentences into an event. An example it got wrong is "getting rid of 350
+  warehouse hands", which it called a fire.
 - **Wrong events** are rarer but worse. Three kinds were found and fixed: a word in the company's own name
   ("bought Kestrel Dairy milk"), a denied event ("is not recalling"), and an event that never happened
   ("failed to win"). Negation is read only within a few words, so a longer sentence can still fool it.
-- **One event per company per article.** If an article has two, the second is lost.
+- **Two events in one article** are only separated when the text says so ("separately", "also"). Otherwise the
+  second is lost, because two sentences usually tell one story. A third event is always lost.
 - **Sarcasm** is read literally. **Hindi in Devanagari script** is not read.
 - **Money** is given in crore. Percentages, ranges and foreign currency give `null`.
+- **GDELT** gives headlines only, so the headline is also used as the body. The rules were made for plain news sentences, so
+  on real headlines many events are `other` and some are wrong: "10 Reasons To Buy Tesla Cybertruck" becomes an acquisition.
+  GDELT also refuses requests for some minutes at a time.
 - **Chat** misses some requests, topics and advice questions in unusual wording. It then asks, or shows
   more news than needed. Refusals also depend on wording. If one is missed, the user gets recorded news
   or a question back, because there is no code that writes advice.
@@ -95,12 +100,15 @@ a deleted article still showed up there. It came out when I asked for deletion t
 second ingest. The fix was one shared condition (`VISIBLE` in `app/db.py`) that every query showing news
 uses, with tests for both endpoints.
 
+A second one is the looser patterns described above. The AI tool that wrote them reached 100% on my old test sets, which
+looked like success until sentences it had not seen showed no gain at all.
+
 ## Cost and latency per message
 
 - **AI cost:** none, since no provider is called.
-- **Chat latency:** median 3 ms and 95th percentile 4 ms, with 8,000 stored articles and 100 companies.
+- **Chat latency:** median 2 ms and 95th percentile 3 ms, with 8,000 stored articles and 100 companies.
   Measured on an Apple M4 inside one process, 60 messages, so it excludes the network and Docker.
-- **Deriving everything:** 2.3 seconds for 8,000 short generated articles across 100 companies, and 2.7
+- **Deriving everything:** 3.2 seconds for 8,000 short generated articles across 100 companies, and 4.0
   seconds across 10. Real articles are longer and will take more.
 
 ## What breaks at 1 lakh (100,000) articles
@@ -129,7 +137,7 @@ This was not tested. From the measurements and the code, in the order I expect:
 - I delete only after a clear yes, such as "yes" or "yes, delete them", as the very next message in the same
   session. Any other reply drops the request and deletes nothing: "yes, wait", "yes, but only the old
   ones", a new question, or a reply over 1,000 characters, even if it starts with "yes".
-- No text leaves the machine except requests to the feed. Chat sessions store the last companies, the
+- No text leaves the machine except requests to the feed, or to GDELT when `/ingest/gdelt` is called. Chat sessions store the last companies, the
   last intent and a pending question, which can include part of a message, until `/reset`.
 - `demo-key` is the public value from the brief. No other key is in the repository.
 - **Not safe to expose publicly as it is.** The endpoints have no login, so anyone who can reach port 8000
