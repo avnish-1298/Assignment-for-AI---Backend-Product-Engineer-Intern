@@ -6,7 +6,7 @@ import logging
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
@@ -104,37 +104,54 @@ class FeedClient:
 
     def _get(self, path: str, params: dict, check: Callable[[object], bool]) -> dict:
         """Fetch one page, repeating only this request when it fails."""
-        for attempt, timeout in enumerate(TIMEOUTS):
-            try:
-                return self._get_once(path, params, check, timeout)
-            except _Retry as error:
-                log.warning("feed %s %s attempt %d/%d: %s", path, params,
-                            attempt + 1, len(TIMEOUTS), error)
-                reason = error
-            if attempt + 1 < len(TIMEOUTS):
-                self._sleep(max(reason.wait, BACKOFF * 2 ** attempt))
-        raise FeedError(f"{path} failed after {len(TIMEOUTS)} attempts: {reason}")
+        return fetch_json(self._http, self._limiter, self._sleep, path, params, check)
 
-    def _get_once(self, path, params, check, timeout) -> dict:
-        self._limiter.wait()  # the only place a request is sent, retries included
+
+def fetch_json(http: httpx.Client, limiter: RateLimiter, sleep: Callable[[float], None],
+               path: str, params: dict, check: Callable[[object], bool],
+               timeouts: Sequence[float] | None = None, backoff: float = BACKOFF,
+               refusal: Callable[[httpx.Response], str | None] = lambda _: None) -> dict:
+    """GET JSON with rate limiting, timeouts, backoff retries and shape checking.
+
+    `refusal` reads an answer that will not get better by asking again."""
+    timeouts = timeouts or TIMEOUTS
+    for attempt, timeout in enumerate(timeouts):
         try:
-            response = self._http.get(path, params=params, timeout=timeout)
-        except httpx.RequestError as error:  # timeouts, network and protocol errors
-            raise _Retry(type(error).__name__) from error
-        status = response.status_code
-        if status == 429:
-            raise _Retry("rate limited", _retry_after(response))
-        if status == 408 or status >= 500:
-            raise _Retry(f"HTTP {status}", _retry_after(response))
-        if status != 200:  # a wrong key or path will not fix itself
-            raise FeedError(f"{path} returned HTTP {status}")
-        try:
-            body = response.json()
-        except ValueError as error:
-            raise _Retry("malformed JSON") from error
-        if not check(body):
-            raise _Retry("unexpected response shape")
-        return body
+            return _get_once(http, limiter, path, params, check, timeout, refusal)
+        except _Retry as error:
+            log.warning("feed %s %s attempt %d/%d: %s", path, params,
+                        attempt + 1, len(timeouts), error)
+            reason = error
+        if attempt + 1 < len(timeouts):
+            sleep(max(reason.wait, backoff * 2 ** attempt))
+    raise FeedError(f"{path} failed after {len(timeouts)} attempts: {reason}")
+
+
+def _get_once(http: httpx.Client, limiter: RateLimiter, path: str, params: dict,
+              check: Callable[[object], bool], timeout: float,
+              refusal: Callable[[httpx.Response], str | None]) -> dict:
+    limiter.wait()  # the only place a request is sent, retries included
+    try:
+        response = http.get(path, params=params, timeout=timeout)
+    except httpx.RequestError as error:  # timeouts, network and protocol errors
+        raise _Retry(type(error).__name__) from error
+    status = response.status_code
+    if status == 429:
+        raise _Retry("rate limited", _retry_after(response))
+    if status == 408 or status >= 500:
+        raise _Retry(f"HTTP {status}", _retry_after(response))
+    if status != 200:  # a wrong key or path will not fix itself
+        raise FeedError(f"{path} returned HTTP {status}")
+    reason = refusal(response)
+    if reason:
+        raise FeedError(f"{path} refused the request: {reason}")
+    try:
+        body = response.json()
+    except ValueError as error:
+        raise _Retry("malformed JSON") from error
+    if not check(body):
+        raise _Retry("unexpected response shape")
+    return body
 
 
 def _check_companies(body: object) -> bool:

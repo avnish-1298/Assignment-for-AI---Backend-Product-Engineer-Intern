@@ -2,18 +2,21 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException
+import httpx
 
 from app import config, db, ingest
 from app.chat import engine
 from app.feed import FeedClient, FeedError, RateLimiter
-from app.schemas import (ChatRequest, ChatResponse, IngestRequest, IngestResponse,
-                         ResetResponse, SentimentResponse, TimelineResponse)
+from app.gdelt import GDELT_RATE_LIMIT, GDELT_RATE_WINDOW, GdeltClient
+from app.schemas import (ChatRequest, ChatResponse, GdeltIngestRequest, IngestRequest,
+                         IngestResponse, ResetResponse, SentimentResponse, TimelineResponse)
 
 
 def create_app(db_path: Path | None = None) -> FastAPI:
     path = db_path or config.db_path()
     feed_limiter = RateLimiter()  # one for the process, so ingests share the limit
+    gdelt_limiter = RateLimiter(GDELT_RATE_LIMIT, GDELT_RATE_WINDOW)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -32,9 +35,25 @@ def create_app(db_path: Path | None = None) -> FastAPI:
 
     @app.post("/ingest")
     def ingest_feed(request: IngestRequest) -> IngestResponse:
+        url = str(request.feed_url)
         try:
-            with FeedClient(str(request.feed_url), config.feed_api_key(),
+            if httpx.URL(url).host == "api.gdeltproject.org":
+                with GdeltClient.from_url(url, limiter=gdelt_limiter) as feed:
+                    return ingest.run(path, feed)
+            with FeedClient(url, config.feed_api_key(),
                             config.feed_host_alias(), feed_limiter) as feed:
+                return ingest.run(path, feed)
+        except FeedError as error:  # nothing was stored
+            raise HTTPException(502, f"Could not read the feed: {error}") from error
+
+    @app.post("/ingest/gdelt")
+    def ingest_gdelt(request: GdeltIngestRequest = Body(default_factory=GdeltIngestRequest)) -> IngestResponse:
+        companies = ([c.model_dump() for c in request.companies]
+                     if request.companies is not None else None)
+        try:
+            with GdeltClient(companies=companies, query=request.query,
+                             timespan=request.timespan, max_records=request.max_records,
+                             limiter=gdelt_limiter) as feed:
                 return ingest.run(path, feed)
         except FeedError as error:  # nothing was stored
             raise HTTPException(502, f"Could not read the feed: {error}") from error
