@@ -78,6 +78,8 @@ class _Turn:
         pairs = [tuple(pair) for pair in pending["pairs"]]
         tickers = list(dict.fromkeys(ticker for _, ticker in pairs))
         answer = language.answer(rest)
+        if answer is None and language.declines(rest):
+            answer = False
         about_these = set(found.tickers) <= set(tickers) and not (found.candidates or found.stranger)
         if about_these and answer is None and language.is_undecided(rest):
             return self._reply("clarify", [], "Nothing was deleted, because that was not a clear yes. "
@@ -137,6 +139,8 @@ class _Turn:
         return self._without_company(intent, rest)
 
     def _about(self, tickers: list[str], intent: str | None, rest: str) -> ChatResponse:
+        if intent is None and language.AGAINST.search(rest):
+            intent = "compare"  # "and against X?" after an answer about another company
         if intent is None and language.WHAT_ABOUT.search(rest):
             intent = self._repeat() or "timeline"
         if intent is None and (language.MORE.search(rest) or language.WHY.search(rest)):
@@ -156,6 +160,8 @@ class _Turn:
         if intent is None and len(tickers) == 1 and (language.is_request(rest) or language.ABOUT.search(
                 rest) and not language.unknown_words(rest)):
             intent = "timeline"  # some request "about X", in words we do not know
+        if intent is None and len(tickers) == 1 and len(rest.split()) > 2 and language.answer(rest) is None:
+            intent = "timeline"  # a whole sentence about X: its news helps more than a question
         if intent is None and len(tickers) == 1:
             return self._reply("clarify", tickers, f"What would you like to know about "
                                f"{self._name(tickers[0])}: what happened, or whether the news is "
@@ -190,6 +196,8 @@ class _Turn:
         if intent is None and (language.WHY.search(rest) or language.MORE.search(rest)
                                or language.WHAT_ABOUT.search(rest)):
             intent = self.session.intent or "timeline"
+        if intent is None and strangers and self._in_news(context, strangers):
+            intent = "timeline"  # "how many packs?" after an answer about packs
         if intent is None:
             return self._reply("clarify", [], f"I'm not sure what you mean. {ABOUT_ME}")
         if not context:
@@ -314,13 +322,14 @@ class _Turn:
         statuses = {s for s, pattern in language.STATUS.items() if pattern.search(rest)}
         period = self._period(rest)
         ids = [i for e in events if not kinds or e["event_type"] in kinds for i in e["article_ids"]]
+        ids = list(dict.fromkeys(ids))
 
         def fits(mention: dict) -> bool:
             # In a shared article only the quote is certain to be about this company.
             text = mention["quote"] if mention["companies"] > 1 else \
                 f"{mention['headline']} {mention['body_text']}"
             return ((not moods or mention["sentiment"] in moods)
-                    and (not statuses or mention["status"] in statuses)
+                    and (not statuses or statuses & {mention["status"], mention.get("second", mention)["status"]})
                     and (not period or period[1] <= mention["published_at"][:10] <= period[2])
                     and all(_mentions_word(text, word) for word in words))
         ids = [i for i in ids if fits(mentions[i])]
@@ -406,6 +415,8 @@ class _Turn:
         """Events and sentiment, newest first, and the stored mention for each article."""
         mentions = {row["article_id"]: dict(row)
                     for row in db.visible_mentions(self.connection, ticker)}
+        for row in db.second_events(self.connection, ticker):
+            mentions[row["article_id"]]["second"] = dict(row)
         return (db.timeline(self.connection, ticker)[::-1],
                 db.sentiment(self.connection, ticker)[::-1], mentions)
 
@@ -464,4 +475,5 @@ def _mentions_word(text: str, word: str) -> bool:
 
 
 def _ids(events: Sequence[dict]) -> list[str]:
-    return [article_id for event in events for article_id in event["article_ids"]]
+    """Each article once, although it may support two events."""
+    return list(dict.fromkeys(i for event in events for i in event["article_ids"]))
