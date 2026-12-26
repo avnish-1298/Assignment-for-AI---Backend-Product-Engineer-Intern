@@ -40,6 +40,17 @@ CREATE TABLE IF NOT EXISTS mentions (
     quote         TEXT NOT NULL,
     PRIMARY KEY (article_id, ticker)
 );
+-- An event the same article reports besides the main one. Most articles have none.
+CREATE TABLE IF NOT EXISTS second_events (
+    article_id TEXT NOT NULL,
+    ticker     TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    status     TEXT NOT NULL CHECK (status IN ('confirmed', 'rumour', 'denied')),
+    value      REAL,
+    quote      TEXT NOT NULL,
+    PRIMARY KEY (article_id, ticker),
+    FOREIGN KEY (article_id, ticker) REFERENCES mentions(article_id, ticker) ON DELETE CASCADE
+);
 CREATE INDEX IF NOT EXISTS mentions_by_ticker ON mentions(ticker);
 CREATE TABLE IF NOT EXISTS events (
     id         INTEGER PRIMARY KEY,
@@ -72,7 +83,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 """
 
 # Children come before parents, so foreign keys hold at every step.
-TABLES = ("event_articles", "events", "mentions", "deletions", "sessions",
+TABLES = ("event_articles", "events", "second_events", "mentions", "deletions", "sessions",
           "articles", "companies")
 
 
@@ -143,9 +154,13 @@ def deleted_pairs(connection: sqlite3.Connection) -> set[tuple[str, str]]:
 
 
 def replace_mentions(connection: sqlite3.Connection, rows: Iterable[tuple]) -> None:
-    """Rows follow the column order of the mentions table."""
-    connection.execute("DELETE FROM mentions")
-    connection.executemany("INSERT INTO mentions VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
+    """Rows follow the column order of the mentions table, then the second event or None."""
+    connection.execute("DELETE FROM mentions")  # takes the second events with it
+    for *mention, second in rows:
+        connection.execute("INSERT INTO mentions VALUES (?, ?, ?, ?, ?, ?, ?, ?)", mention)
+        if second:
+            connection.execute("INSERT INTO second_events VALUES (?, ?, ?, ?, ?, ?)",
+                               (*mention[:2], *second))
 
 
 def owners(connection: sqlite3.Connection, article_ids: Iterable[str]) -> dict[str, list[str]]:
@@ -196,6 +211,13 @@ def visible_mentions(connection: sqlite3.Connection, ticker: str) -> list[sqlite
                         UNION SELECT ticker FROM deletions WHERE article_id = a.id)) AS companies
             FROM mentions m JOIN articles a ON a.id = m.article_id
             WHERE m.ticker = :ticker AND {VISIBLE}""", {"ticker": ticker}).fetchall()
+
+
+def second_events(connection: sqlite3.Connection, ticker: str) -> list[sqlite3.Row]:
+    return connection.execute(
+        f"""SELECT s.*, a.published_at
+            FROM second_events s JOIN articles a ON a.id = s.article_id
+            WHERE s.ticker = :ticker AND {VISIBLE}""", {"ticker": ticker}).fetchall()
 
 
 def timeline(connection: sqlite3.Connection, ticker: str) -> list[dict]:

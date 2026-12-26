@@ -28,7 +28,13 @@ def event_line(event: dict, mentions: dict[str, dict]) -> str:
     best = max((mentions[i] for i in event["article_ids"]),
                key=lambda m: (m["is_correction"], m["published_at"]))
     return (f"{event['date']}: {KINDS[event['event_type']]}, {STATUSES[event['status']]}"
-            f"{amount(event)}. \"{best['quote']}\" ({', '.join(event['article_ids'])})")
+            f"{amount(event)}. \"{_quote(best, event['event_type'])}\" ({', '.join(event['article_ids'])})")
+
+
+def _quote(mention: dict, kind: str) -> str:
+    """The sentence about this event, in case the article reports two."""
+    second = mention.get("second")
+    return second["quote"] if second and second["event_type"] == kind else mention["quote"]
 
 
 def timeline(name: str, events: Sequence[dict], mentions: dict[str, dict], note: str = "") -> str:

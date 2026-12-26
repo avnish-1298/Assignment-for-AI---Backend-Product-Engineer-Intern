@@ -32,6 +32,7 @@ def seeded(path):
             event = c.execute("INSERT INTO events (ticker, event_type, status, value, date)"
                               " VALUES (?, 'recall', 'confirmed', 500, '2026-01-02')", (ticker,))
             c.execute("INSERT INTO event_articles VALUES (?, 'x1')", (event.lastrowid,))
+        c.execute("INSERT INTO second_events VALUES ('x1', 'AAAA', 'fire', 'confirmed', NULL, 'b')")
         c.execute("INSERT INTO deletions VALUES ('old', 'AAAA')")
         c.execute("INSERT INTO sessions (session_id) VALUES ('s1')")
     return path

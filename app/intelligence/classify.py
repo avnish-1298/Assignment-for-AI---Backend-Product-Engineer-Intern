@@ -2,6 +2,8 @@
 import re
 from collections.abc import Sequence
 
+from app.intelligence import learned
+
 STAFF = (r"(?:jobs?|posts|workforce|staff|positions|roles|employees|workers|headcount|people|personnel|"
          r"crew|drivers|pilots|engineers)")
 # Up to five words of an object, not running on to another party ("coal from a company").
@@ -65,7 +67,7 @@ TYPES = [(name, re.compile(pattern, re.I)) for name, pattern in (
                 rf"|\b(?:shed(?:s|ding)?|trim(?:s|med|ming)?|reduc(?:e|es|ed|ing)|dismiss(?:es|ed|ing)?)\b"
                 rf"[^;]{{0,30}}\b(?:jobs|workforce|staff|employees|workers|headcount)\b"
                 rf"|\b{STAFF} (?:(?:was|were|is|are|be|been|being) )+(?:cut|axed|eliminated|slashed|shed)\b"
-                rf"|\b(?:workforce|staff|headcount|manpower|job) (?:reductions?|cut(?:s|backs?)?)\b"
+                rf"|\b(?:workforce|staff|headcount|manpower|job) (?:reductions?|cut(?:s|backs?)?)\b(?! (?:an?|the|its|their)\b)"
                 rf"|\blet(?:s|ting)? go (?:of )?[^;.]{{0,25}}\b{STAFF}\b"
                 rf"|\blet(?:s|ting)?\b[^;.]{{0,25}}\b{STAFF} go\b(?! (?:home|early|on|to|back|ahead))"
                 rf"|\b{STAFF}\b[^;.]{{0,25}}\b(?:be|been|being|were|are) (?:let go|dismissed)\b"
@@ -180,7 +182,7 @@ _BETWEEN = (r"(?:\s+(?!(?:in|at|by|from|after|until|before|of|on|over|for|with|u
             r"confirm\w*|comment\w*|explain\w*|know\w*|rul(?:e|ed)|hesitat\w+|stop\w*|fail\w*|regret\w*|"
             r"delay\w*|prevent\w*|avoid\w*|complet\w+|clos(?:e|ed)|finali\w+)\b)[\w'-]+){0,3}")
 NEGATED = re.compile(rf"{_NOT}{_BETWEEN}\s*$", re.I)
-NEGATED_INSIDE = re.compile(r"\bno (?:[\w-]+ )?[\w-]+$", re.I)  # "cut no jobs"
+NEGATED_INSIDE = re.compile(r"\bno (?!longer\b)(?:[\w-]+ )?[\w-]+$", re.I)  # "cut no jobs"
 # The word "regulator" is not an action, so here the action itself must be negated.
 _SANCTION = (r"(?:fine[ds]?|penalis\w+|penalt(?:y|ies)|investigat\w+|prob(?:e|es|ed)|inquir(?:y|ies)|"
              r"enquir(?:y|ies)|raid\w*|ban(?:ned|s)?|suspend\w*|sued)")
@@ -200,7 +202,7 @@ EARLIER = re.compile(r"\b(?:after|despite|since)\b[^,;]*$", re.I)
 DENIAL = re.compile(
     r"\b(?:den(?:y|ies|ied|ying)|refut\w+|dismiss(?:es|ed) (?:the |media )?(?:reports?|rumou?rs?|"
     r"claims?|talk|speculation)|reject(?:s|ed) (?:the |media )?(?:reports?|rumou?rs?|claims?)|"
-    r"rubbish(?:es|ed)|baseless|no truth|not in (?:any )?talks|no (?:plans?|proposal|intention) (?:to|of)|rul(?:es|ed) out|"
+    r"rubbish(?:es|ed)|baseless|no truth|not in (?:any )?talks|no (?:plans?|proposal|intention|interest) (?:to|of|in)|rul(?:es|ed) out|"
     r"there (?:is|was|are|were|has been) no (?:such )?(?:deal|agreement|offer|bid|talks|discussions?|"
     r"plans?|proposal|merger|sale|recall|truth)\b|"
     r"(?:call|term|describ|brand|label|dubb)\w*\b[^.;]{0,60}\b(?:untrue|false|speculative|fabricated|"
@@ -217,7 +219,7 @@ RUMOUR = re.compile(
     r"\b(?:in (?:\w+ )?talks|reportedly|sources?|(?:people|persons?|bankers|insiders) (?:familiar|aware|briefed|with knowledge)|rumou?r\w*|"
     r"(?:believed|understood|thought|tipped) to (?:be|have)|market (?:chatter|buzz|talk|gossip)|whispers?|"
     r"speculat\w+|(?<!not )reports sa(?:y|id)|unconfirmed|(?:not|yet to|declined to) confirm\w*|said to be|"
-    r"(?:consider|explor|weigh|mull)(?:s|ing)|eye(?:s|ing)|kathit\w*|charcha|sutron?|"
+    r"(?:bankers|insiders|people|persons?|officials|executives) (?:\w+ ){0,3}?(?:told|said|say)|(?:is|are|was|were) (?:close|near|nearing) to|(?:about|set|poised) to (?=(?:buy|sell|acquire|merge|take))|(?:advanced|early|preliminary) (?:talks|discussions)|in discussions|word is|grapevine|if true|(?:consider|explor|weigh|mull)(?:s|ing)|eye(?:s|ing)|kathit\w*|charcha|sutron?|"
     rf"ho sakt[aie]|khabar hai)\b|{_NOT_DENIED}", re.I)
 POSSIBLE = re.compile(r"\b(?:may|might|could|likely to)\s+(?:\w+\s+){0,2}$")
 CONFIRMED = re.compile(r"(?<!not )(?<!un)(?<!yet to )(?<!declined to )\bconfirm(?:s|ed)\b", re.I)
@@ -260,6 +262,28 @@ def event_type(texts: Sequence[str], background_too: bool = True) -> tuple[str, 
     return negated or background or ("other", None)
 
 
+# How far a guess must be ahead of "other". Chosen by cross-validation on the training
+# sentences: a lower number finds more events, but turns more ordinary news into one.
+CLEAR_LEAD = 15
+
+
+NOT_WON = re.compile(rf"{NO_ORDER.pattern}|{FAILED.pattern.rstrip('$')}|\b(?:not|never)\b|n't\b", re.I)
+
+
+def guess_event_type(texts: Sequence[str]) -> tuple[str, int | None]:
+    """For articles in which no rule finds an event. The surest sentence decides the type and
+    the first that agrees is taken as the one that reports it."""
+    guesses = [learned.kinds().best(text, "other") for text in texts]
+    # The rules leave out orders that were lost or not won on purpose.
+    clear = [(lead, kind, index) for index, (kind, lead) in enumerate(guesses)
+             if kind != "other" and lead > CLEAR_LEAD
+             and not (kind == "order_win" and NOT_WON.search(texts[index]))]
+    if not clear:
+        return "other", None
+    kind = max(clear)[1]
+    return kind, next(index for _, other, index in clear if other == kind)
+
+
 def _is_negated(name: str, text: str, match: re.Match) -> bool:
     if name == "results":  # "sales did not rise" is still a report of results
         return False
@@ -276,17 +300,19 @@ def status(kind: str, event_text: str, all_texts: Sequence[str]) -> str:
         text = NOT_DENIAL.sub(" ", text)
         if any(not EARLIER.search(text[:m.start()]) for m in DENIAL.finditer(text)):
             return "denied"
-    if kind in dict(TYPES):
-        matches = list(dict(TYPES)[kind].finditer(event_text))
-        if matches and all(_is_negated(kind, event_text, match) for match in matches):
+    pattern = dict(TYPES).get(kind)
+    matches = list(pattern.finditer(event_text)) if pattern else []
+    if matches:
+        if all(_is_negated(kind, event_text, match) for match in matches):
             return "denied"
     if any(CONFIRMED.search(text) for text in all_texts):
         return "confirmed"
     if any(RUMOUR.search(text) for text in all_texts):
         return "rumour"
-    pattern = dict(TYPES).get(kind)
-    if pattern and any(POSSIBLE.search(event_text[:m.start()])
-                       for m in pattern.finditer(event_text)):
+    if any(POSSIBLE.search(event_text[:match.start()]) for match in matches):
+        return "rumour"
+    # A guessed event has no matching words, so any "may" or "could" makes it uncertain.
+    if kind != "other" and not matches and re.search(r"\b(?:may|might|could)\b", event_text):
         return "rumour"
     return "confirmed"
 

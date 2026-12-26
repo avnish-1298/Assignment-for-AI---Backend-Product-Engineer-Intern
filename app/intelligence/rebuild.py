@@ -36,4 +36,8 @@ def rebuild_events(connection: sqlite3.Connection, tickers: list[str]) -> None:
                           without_instructions(row["body_text"]) if row["companies"] == 1
                           else row["quote"])
                    for row in rows]
+        # Only its own sentence is compared, because the rest is about the main event.
+        reports += [Report(row["article_id"], row["event_type"], row["status"], row["value"],
+                           False, row["published_at"], row["quote"])
+                    for row in db.second_events(connection, ticker)]
         db.replace_events(connection, ticker, consolidate(reports, names.get(ticker, ())))

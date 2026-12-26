@@ -1,19 +1,23 @@
 """Tone of a text for one company: a word list, plus metrics that move up or down."""
 import re
 
+from app.intelligence import learned
 from app.intelligence.classify import AUTHORITY, OFFICIALS, REGULATOR
 
-GOOD_METRIC = (r"profits?|revenues?|sales|income|margins?|earnings|ebitda|turnover|shares?|"
+GOOD_METRIC = (r"takings|receipts|profits?|revenues?|sales|income|margins?|earnings|ebitda|turnover|shares?|"
                r"stock|demand|orders?|exports?|volumes?|prices|output|munafa|bikri|kamai")
 BAD_METRIC = (r"loss(?:es)?|costs?|expenses?|debts?|npas?|loans?|complaints?|defects?|"
               r"nuksan|kharch\w*")
-UP = (r"rose|ris(?:e|es|en|ing)|up|jump\w*|gr[eo]w\w*|climb\w*|surg\w+|increas\w*|gain\w*|"
+UP = (r"rose|ris(?:e|es|en|ing)|up|jump\w*|gr[eo]w\w*|climb\w*|surg\w+|increas\w*|gain\w*|leap\w*|swell\w*|rocket\w*|quadrupl\w+|"
       r"higher|doubl\w+|tripl\w+|soar\w*|improv\w*|widen\w*|high|badh\w*|uchha?l\w*|record")
-DOWN = (r"f[ae]ll(?:s|en|ing)?|down|drop\w*|declin\w*|slip\w*|decreas\w*|lower|low|tumbl\w*|"
+DOWN = (r"nosediv\w*|crater\w*|evaporat\w*|shrivel\w*|f[ae]ll(?:s|en|ing)?|down|drop\w*|declin\w*|slip\w*|decreas\w*|lower|low|tumbl\w*|"
         r"trimm?(?:ed|s)|reduc(?:ed|es|ing)|pared|cut|slash(?:ed|es)|halv(?:ed|es)|sank|sink\w*|dip(?:s|ped)?|weaken\w*|crash\w*|shr[aiu]nk\w*|narrow\w*|slump\w*|plung\w*|plummet\w*|slid\w*|gir\w*|ghat\w*")
 GOOD = (r"strong\w*|robust|healthy|boost\w*|growth|upgrad\w+|beat(?:s|ing)?|approv(?:al|ed|es)|"
         r"clearance|cleared|breakthrough|expan(?:d|ds|ded|sion)|milestone|mazboot\w*|behtar\w*|"
-        r"manzoori|fayd[ae]|faayda|tarakki|safalta|reopen\w*|resum(?:e[sd]?|ing)|restored|profitable|praised?|award(?:s|ed)?|w[io]ns?")
+        r"manzoori|fayd[ae]|faayda|tarakki|safalta|reopen\w*|resum(?:e[sd]?|ing)|restored|profitable|praised?|award(?:s|ed)?|w[io]ns?|"
+        r"success\w*|thriv\w+|rall(?:y|ies|ied)|outperform\w*|exceed\w*|surpass\w*|hail(?:ed|s)|laud\w*|optimis\w+|"
+        r"impress\w*|bumper|best-ever|rebound\w*|recover(?:y|s|ed)|popular|innovat\w+|triumph\w*|favourite|"
+        r"shuru|jeet\w*|achh?[aei]")
 BAD = (r"weak\w*|kamzor\w*|loss(?:es)?|probes?|investigat(?!ors?\b)\w+|lawsuits?|sued?|blow|setback|"
        r"penalt(?:y|ies)|penalis\w+|fine[ds]|wiped|eroded|fraud\w*|mislead\w*|overheat\w*|defect\w*|fault\w*|faulty|"
        r"scrutiny|inquir(?:y|ies)|enquir(?:y|ies)|raid(?:s|ed)|accidents?|injur\w+|kill\w*|deaths?|halt\w*|stopped|shutdown|shut|downgrad\w+|default\w*|"
@@ -23,7 +27,11 @@ BAD = (r"weak\w*|kamzor\w*|loss(?:es)?|probes?|investigat(?!ors?\b)\w+|lawsuits?
        r"outage|breakdown|disrupt\w*|collaps\w*|derail\w*|leak(?:s|ed|age)?|flood(?:ed|s)|evacuat\w+|"
        r"shortages?|contaminat\w+|explosion|blast|explod\w+|insolven\w+|bankrupt\w*|jurmana|chori|hadsa|"
        r"ghotala|mushkil\w*|pareshani\w*|"
-       r"delay(?:s|ed)?|concerns?|crisis|resign(?:s|ed)|boycott\w*|refused|revoked")
+       r"delay(?:s|ed)?|concerns?|crisis|resign(?:s|ed)|boycott\w*|refused|revoked|"
+       r"plummet\w*|backlash|critici[sz]\w+|slam(?:s|med)|woes?|troubled|struggl\w+|protest\w*|glitch\w*|unsafe|toxic|"
+       r"tainted|jobless|unemployed|ablaze|charred|destroyed|gutted|crash(?:ed|es)?|bribe\w*|corrupt\w*|censur\w+|"
+       r"non-?compliance|flout\w*|tough\w*|worr(?:y|ies|ied|ying)|fears?|alarm\w*|slowdown|squeez\w+|"
+       r"turmoil|walkout|dispute\w*|tank(?:s|ed)|sham\w*|dismal|disappoint\w*|sluggish|bur[aei]")
 NEGATION = {"failed", "fails", "unable", "didn't", "couldn't", "hasn't", "isn't", "wasn't", "no", "not", "never", "without", "nahi", "nahin", "neither", "nor", "denied"}
 PENDING = {"seek", "seeks", "seeking", "await", "awaits", "awaiting", "pending", "applied",
            "applies", "denied", "refused", "rejected", "without", "waiting"}
@@ -51,7 +59,12 @@ PERIOD = r"(?:year|quarter|month|half|showing|performance|results?|season|week)"
 EXPECTED = r"(?:expectations?|estimates?|forecasts?|targets?|projections?|guidance)"
 STATE = rf"(?:{REGULATOR}|{AUTHORITY}|{OFFICIALS})"
 BAD_PHRASE = re.compile(
-    r"\b(?:in the red|under fire|a fine(?! \w*(?:year|start|show))|in trouble|red flags?|out of work)\b"
+    r"\b(?:in the red|under fire|a fine(?! \w*(?:year|start|show))|in trouble|red flags?|out of work|without (?:work|jobs?|a job)|up in (?:smoke|flames))\b"
+    rf"|\b{STATE}\b[^;.]{{0,40}}\b(?:turn(?:ed|s) down|asked (?:\w+ ){{1,5}}to (?:pay|stop|explain|refund|close|halt)|"
+    r"look(?:ed|s|ing) into|refus(?:ed|es)|den(?:ied|ies)|block(?:ed|s)|cancell?(?:ed|s)|revok(?:ed|es)|censur\w+)\b"
+    r"|\ball.time low\b"
+    rf"|\b{STATE}\b[^;.]{{0,20}}\b(?:wants?|stopp?(?:s|ed)|barr?(?:s|ed)) [^;.]{{0,40}}\b(?:to (?:explain|answer|refund|stop|pay|justify)|from)\b"
+    rf"|\blook(?:ed|ing) into by\b|\b(?:examined|scrutini[sz]ed|sued|charged|barred) by\b|\bturned down\b[^;.]{{0,30}}\b(?:request|plea|application|proposal|appeal)\b"
     r"|(?<!not )(?<!never )\b(?:failed|fails|unable) to\b(?! (?:find|prove|show|stop|prevent)\b)"
     r"|(?:\bnot|n't) (?:win|won|get|got|secure[d]?|land|landed)\b"
     r"|(?:\b(?:not|never)|n't) (?:been )?(?:approved?|cleared?|allow(?:ed)?|permit(?:ted)?|granted?)\b"
@@ -69,6 +82,10 @@ GOOD_PHRASE = re.compile(
     r"\bin the black\b|\bin favou?r of\b|\b(?:earned\b[^;.]{0,20}\bmore|made more money)\b"
     r"|\b(?:return\w*|swung|back|turn\w*) (?:in)?to (?:a )?(?:\w+ )?profit\b"
     rf"|\b{STATE}\b[^;.]{{0,20}}\b(?:allow|permit)(?:s|ed|ted)\b"
+    r"|(?<!not )(?<!never )\b(?:sign(?:ed|s) off|(?:gave|given|gives|granted|got|gets|received|secured|won) (?:\w+ ){0,3}?"
+    r"(?:permission|clearance|the all.clear|consent|licen[cs]e))\b|\b(?:can|may) (?:now )?(?:start|begin|resume|reopen)\b"
+    r"|\b(?:twice|double|triple|(?:two|three|four) times) (?:what|as much|the)\b|\ball.time high\b"
+    r"|\bfound (?:no|nothing) (?:\w+ )?(?:evidence|wrong\w*|fault|violation)"
     rf"|\b(?:best|strongest|highest)\s+(?:[\w-]+\s+){{0,2}}{PERIOD}\b"
     rf"|\b(?:above|ahead of|exceed\w*|topp?(?:ed|s)|better than)\s+(?:[\w']+\s+){{0,2}}{EXPECTED}\b"
     rf"|\b(?:rais(?:ed|es)|lift(?:ed|s))\s+(?:its|the)\s+(?:[\w-]+\s+){{0,3}}{EXPECTED}\b", re.I)
@@ -101,6 +118,15 @@ def tone(text: str) -> set[int]:
         found -= {1}
     return (found | good | ({-1} if BAD_PHRASE.search(text) else set())
             | ({1} if GOOD_PHRASE.search(text) else set()))
+
+
+CLEAR_LEAD = 12  # chosen in the same way as the one in classify.py
+
+
+def guess(text: str) -> set[int]:
+    """The classifier's opinion of a sentence in which the word lists find nothing."""
+    label, lead = learned.tones().best(text, "0")
+    return {"+": {1}, "-": {-1}, "m": {1, -1}}.get(label, set()) if lead > CLEAR_LEAD else set()
 
 
 def _tone(text: str) -> set[int]:

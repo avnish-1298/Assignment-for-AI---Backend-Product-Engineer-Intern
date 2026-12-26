@@ -97,8 +97,9 @@ def score_articles(client, path, companies, expect) -> Score:
         wanted = expect.get(ticker, {"events": [], "articles": {}})
         for want in wanted["events"]:
             # The event an article belongs to; a wrongly split or merged event fails below.
-            got = next((e for e in events[ticker]
-                        if set(e["article_ids"]) & set(want["article_ids"])), {})
+            # An article may report two events, so one of the wanted type is preferred.
+            got = next(iter(sorted((e for e in events[ticker] if set(e["article_ids"]) & set(want["article_ids"])),
+                                   key=lambda e: e["event_type"] != want["event_type"])), {})
             for field in ("event_type", "status", "value"):
                 score.mark(field, want[field], got.get(field, "no event"))
         got_groups = sorted(sorted(e["article_ids"]) for e in events[ticker])

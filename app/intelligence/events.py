@@ -117,8 +117,9 @@ def _find_earlier_claim(events: list[Event], report: Report, story: Story) -> Ev
                             or _overlap(e, story) >= 0.5]
     else:
         choices = [e for e in same if e.status != "confirmed" or _overlap(e, story) >= 0.5]
-        if not choices and report.event_type == "other":  # "called the report baseless"
-            rumours = [e for e in recent if e.status == "rumour"]
+        if not choices:  # "called the report baseless" may not say what kind of event it was
+            rumours = [e for e in recent if e.status == "rumour"
+                       and (report.event_type == "other" or _overlap(e, story) >= 0.3)]
             choices = rumours if len(rumours) == 1 else []
     return max(choices, key=lambda e: (_overlap(e, story), e.stories[-1].when), default=None)
 

@@ -455,7 +455,7 @@ other|0|Falcon Steel sold a million notebooks to a bank.
 other|0|Falcon Steel sells pens to a hotel chain.
 other|0|Falcon Steel trained 300 employees in fire safety.
 other|0|Falcon Steel moved 40 staff to its Pune office.
-other|0|The government ordered 500 boxes from Falcon Steel.
+order_win|+|The government ordered 500 boxes from Falcon Steel.
 other|0|Falcon Steel made more notebooks than usual.
 other|0|Falcon Steel cut the ribbon on a new showroom.
 other|0|Falcon Steel closed its stall at the book fair.

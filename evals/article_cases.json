@@ -1047,17 +1047,17 @@
     "TULS": {
      "events": [
       {
-       "event_type": "results",
+       "event_type": "recall",
        "status": "confirmed",
-       "value": 33,
+       "value": 900,
        "article_ids": [
         "a"
        ]
       },
       {
-       "event_type": "recall",
+       "event_type": "results",
        "status": "confirmed",
-       "value": 900,
+       "value": 33,
        "article_ids": [
         "a"
        ]
@@ -1067,8 +1067,7 @@
       "a": "negative"
      }
     }
-   },
-   "known_gap": "One mention per article and company is stored, so the second event is lost."
+   }
   },
   {
    "name": "number in words",

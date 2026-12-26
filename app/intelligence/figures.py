@@ -12,13 +12,14 @@ SCALES = {"lakh crore": 1e12, "crore": 1e7, "cr": 1e7, "lakh": 1e5, "lac": 1e5,
           "million": 1e6, "mn": 1e6, "billion": 1e9, "bn": 1e9, "thousand": 1e3, "k": 1e3}
 RUPEE_SCALES = {"lakh crore", "crore", "cr", "lakh", "lac"}
 
-PEOPLE = (r"(?:employees|workers|staff\w*|jobs?|people|persons|positions|roles|engineers|"
+PEOPLE = (r"(?:employees|workers|posts|weavers|drivers|pilots|technicians|labourers|clerks|miners|crew|staff\w*|jobs?|people|persons|positions|roles|engineers|"
           r"personnel|karmachari\w*|naukri\w*|log)")
 UNITS = (r"(?:units?|scooters?|bikes?|motorcycles?|cars?|vehicles?|trucks?|bus(?:es)?|"
          r"tractors?|phones?|devices?|pack(?:s|ets?)?|bottles?|jars?|tins?|box(?:es)?|"
          r"batch(?:es)?|strips?|tablets?|vials?|doses?|kits?|batter(?:y|ies)|pieces?|"
          r"products?|items?|appliances?|panels?|machines?|meters?)")
-COUNTED = re.compile(rf"^\s*(?:\w+\s+){{0,3}}?(?:{PEOPLE}|{UNITS})\b", re.I)
+# "300 crore from the state bus corporation" does not count buses.
+COUNTED = re.compile(rf"^\s*(?:(?!(?:from|to|for|by|with|in|at|on|of|and|over|after|because)\b)\w+\s+){{0,3}}?(?:{PEOPLE}|{UNITS})\b", re.I)
 
 # Numbers that are not an event's size: percentages, periods, places and labels.
 NOT_A_SIZE_AFTER = re.compile(
@@ -28,7 +29,7 @@ NOT_A_SIZE_AFTER = re.compile(
     r"jan\w*|feb\w*|mar(?:ch)?|apr\w*|may|june?|july?|aug\w*|sept?\w*|oct\w*|nov\w*|dec\w*)"
     r"\b)", re.I)
 NOT_A_SIZE_BEFORE = re.compile(
-    r"\b(?:section|phase|chapter|no\.?|model|version|level|bs|fy|quarter|"
+    r"\b(?:one in|section|phase|chapter|no\.?|model|version|level|bs|fy|quarter|"
     r"jan\w*|feb\w*|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug\w*|sept?\w*|oct\w*|nov\w*|"
     r"dec\w*)\s*$", re.I)
 # Introduces the earlier or compared figure: "not 12,000", "from 140 crore".
@@ -62,12 +63,12 @@ IN_WORDS = re.compile(rf"\b(?:a(?= (?:hundred|thousand)\b)|{_WORD})"
 
 CONTEXT = {
     "results": r"profit|revenue|sales|income|earnings|turnover|loss|munafa|ebitda",
-    "order_win": r"worth|valued?|order|contract|deal|tender|project",
+    "order_win": r"suppl\w+|deliver\w*|build|provide|worth|valued?|order|contract|deal|tender|project",
     "acquisition": r"purchase\w*|b[ou]\w*|worth|valued?|for|deal|stake|acqui\w+",
     "regulatory": r"fine[ds]?|penalty|penalties|worth|dues",
     "fire": r"loss(?:es)?|damages?|worth|injur\w+|kill\w+",
-    "recall": r"withdr\w*|pull\w*|shelves|recall\w*|covers?|affect\w*|involv\w+|wapas|call\w* back",
-    "layoffs": r"let|letting|workforce|shed\w*|dismiss\w*|reduc\w*|lose|lay|laid|layoffs?|cuts?|cutting|sack\w*|fir(?:ed|es|ing)|retrench\w*|"
+    "recall": r"collect\w*|return\w*|withdr\w*|pull\w*|shelves|recall\w*|covers?|affect\w*|involv\w+|wapas|call\w* back",
+    "layoffs": r"that (?:is|means)|amounts? to|without work|notice|let|letting|workforce|shed\w*|dismiss\w*|reduc\w*|lose|lay|laid|layoffs?|cuts?|cutting|sack\w*|fir(?:ed|es|ing)|retrench\w*|"
                r"eliminat\w+|affect\w*|nikal\w*|chhatni",
 }
 MONEY, COUNT = "money", "count"

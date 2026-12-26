@@ -34,6 +34,15 @@ class Mention(NamedTuple):
     is_correction: bool
     sentiment: str
     quote: str
+    # An event the article reports besides the main one: "Separately, it recalled ...".
+    second: "Second | None" = None
+
+
+class Second(NamedTuple):
+    event_type: str
+    status: str
+    value: float | None
+    quote: str
 
 
 class Part(NamedTuple):
@@ -156,6 +165,9 @@ def _describe(ticker: str, own: list[Part], head: list[str], body: str, plain: s
     texts = [part.span.of(plain) for part in own]
     # The body decides where it can, because evidence must come from the body.
     kind, where = classify.event_type([*head, *texts])
+    if kind == "other":  # guessed from the body only, because evidence must be quotable
+        kind, where = classify.guess_event_type(texts)
+        where = None if where is None else where + len(head)
     if where is not None and where < len(head):
         in_body = [i for i, text in enumerate(texts) if classify.event_type([text])[0] == kind]
         event = in_body[0] if in_body else 0
@@ -173,7 +185,32 @@ def _describe(ticker: str, own: list[Part], head: list[str], body: str, plain: s
         value = figures.table_value(texts) or _table_after_heading(own, body)
 
     mood, quote = _sentiment(kind, status, own, texts, event, body)
-    return Mention(ticker, kind, status, value, corrected, mood, quote)
+    return Mention(ticker, kind, status, value, corrected, mood, quote,
+                   _second_event(kind, event, own, texts, body))
+
+
+# Two sentences often tell one story ("... recalled cars. A regulator is investigating"),
+# so a second event is only believed when the article itself says that it is another one.
+APART = re.compile(r"^\W*(?:separately|meanwhile|elsewhere|in other news|in a separate \w+|on another front|unrelated)\b",
+                   re.I)
+ALSO = re.compile(r"\balso\b", re.I)
+
+
+def _second_event(kind: str, event: int, own: list[Part], texts: list[str], body: str) -> Second | None:
+    apart = bool(ALSO.search(texts[event]) or APART.search(texts[event]))
+    for i, text in enumerate(texts):
+        other, _ = classify.event_type([text], background_too=False)
+        if i == event or other in ("other", kind) or _is_customer(own[i]):
+            continue
+        # "The regulator also asked questions" comments on the main event.
+        if APART.search(text) or (apart or ALSO.search(text)) and "regulatory" not in (kind, other):
+            return Second(other, classify.status(other, text, [text]),
+                          figures.main_value(other, text, []), own[i].span.of(body))
+    return None
+
+
+def _is_customer(part: Part) -> bool:
+    return bool(part.tickers) and part.tickers <= part.customers
 
 
 def _table_after_heading(own: list[Part], body: str) -> float | None:
@@ -194,6 +231,10 @@ def _sentiment(kind: str, status: str, own: list[Part], texts: list[str], event:
         if its_kind in sentiment.BASE and (i == event or classify.status(its_kind, text, [text]) != "denied"):
             tones[i] = tones[i] | {sentiment.BASE[its_kind]}
     overall = set().union(*tones)
+    # No rule sees a tone. Plain figures and deals are neutral, so those are not guessed.
+    if not overall and kind not in ("results", "acquisition"):
+        tones[event] = sentiment.guess(texts[event])
+        overall = tones[event]
     if not overall:
         return "neutral", own[event].span.of(body)
     complete = [i for i, found in enumerate(tones) if found == overall]
