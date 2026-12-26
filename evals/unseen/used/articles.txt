@@ -1,0 +1,41 @@
+# event type | tone | main figure (0 for none) | text. Tone: + positive, - negative, 0 neutral, m mixed.
+recall|-|3300|Zorbex Motors is asking dealers to ship back 3,300 lawnmowers whose blades can come loose.
+recall|-|0|Supermarkets have cleared Zorbex Motors baby food from their shelves after a child was hospitalised.
+recall|-|56000|Zorbex Motors will fix 56,000 pickups at no charge because their rear lights go dark.
+recall|-|1500|Zorbex Motors told 1,500 owners to park their scooters outdoors until a battery swap is done.
+recall|0|0|Zorbex Motors said there is no need to return any of its heaters.
+layoffs|-|420|Zorbex Motors is closing its call centre and 420 agents will be out by June.
+layoffs|-|60|Sixty designers at Zorbex Motors learned on Monday that they are being let go.
+layoffs|-|0|Zorbex Motors has begun another round of firings.
+layoffs|-|2000|Zorbex Motors intends to run with 2,000 fewer people by next year.
+layoffs|0|0|Zorbex Motors insists nobody will lose their job in the merger of two depots.
+fire|-|0|A Zorbex Motors cold store burned through the night in Nashik.
+fire|-|3|Three people were hurt when a boiler exploded and set light to a Zorbex Motors laundry.
+acquisition|0|75|Zorbex Motors is paying 75 crore to get hold of toy maker Pipkin.
+acquisition|0|0|Pipkin Toys now has Zorbex Motors as its majority shareholder.
+acquisition|0|0|Zorbex Motors may be put up for sale by its founders, two advisers said.
+acquisition|0|0|Zorbex Motors walked away from talks to purchase Pipkin Toys.
+order_win|+|210|A 210 crore contract to light the new airport has gone to Zorbex Motors.
+order_win|+|5000|Zorbex Motors will make 5,000 desks for state schools after beating six other firms.
+order_win|+|0|The coast guard has turned to Zorbex Motors for its next fleet of patrol boats.
+order_win|+|35|Zorbex Motors signed a 35 crore deal to maintain the city's lifts.
+regulatory|-|0|Zorbex Motors has been hauled up by the advertising watchdog over a misleading poster.
+regulatory|-|12|Zorbex Motors must hand over 12 crore in unpaid taxes, a tribunal ruled.
+regulatory|+|0|Health officials gave Zorbex Motors the go-ahead to sell its new vaccine.
+regulatory|-|0|The licence of a Zorbex Motors distillery has been suspended for a month.
+regulatory|+|0|The competition commission dropped its case against Zorbex Motors.
+results|+|140|Zorbex Motors closed the year with a profit of 140 crore, its highest ever.
+results|-|0|Fewer shoppers meant a thinner profit for Zorbex Motors this quarter.
+results|-|31|Zorbex Motors ended the half year 31 crore in the red.
+results|m|0|Zorbex Motors sold more cars than ever but its profit shrank.
+other|0|0|Zorbex Motors is moving its annual meeting online.
+other|0|0|Zorbex Motors unveiled a new logo at a Delhi event.
+other|0|0|A former Zorbex Motors engineer has written a novel.
+other|+|0|Zorbex Motors was named the best place to work in the state.
+other|-|0|Hackers leaked the addresses of thousands of Zorbex Motors customers.
+other|0|0|Zorbex Motors is taking part in a school reading week.
+other|-|0|Drivers complain that Zorbex Motors apps keep crashing.
+recall|-|250|Zorbex Motors ne kharab brake ki wajah se 250 cycle wapas li.
+layoffs|-|40|Zorbex Motors ke 40 log naukri se haath dho baithe.
+results|+|0|Zorbex Motors ki kamai is saal dugni ho gayi.
+fire|-|0|Zorbex Motors ki factory jal kar raakh ho gayi.

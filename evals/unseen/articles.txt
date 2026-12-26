@@ -1,0 +1,31 @@
+# event type | tone | main figure (0 for none) | text. Tone: + positive, - negative, 0 neutral, m mixed.
+recall|-|6500|Zorbex Motors wants its customers to return 6,500 blenders after reports of blades flying off.
+recall|-|0|A dangerous chemical in a hair oil made by Zorbex Motors has led to its removal from chemists.
+recall|-|800|Zorbex Motors is offering full refunds for 800 prams with a weak folding joint.
+layoffs|-|350|Zorbex Motors is getting rid of 350 warehouse hands.
+layoffs|-|0|Dozens of staff at Zorbex Motors have been shown the exit after a poor season.
+layoffs|-|45|Zorbex Motors ended the contracts of 45 drivers this week.
+fire|-|0|Zorbex Motors lost its main sawmill to flames on Thursday.
+fire|-|0|Thick smoke filled a Zorbex Motors hostel after wiring caught fire.
+acquisition|0|130|Zorbex Motors has come to an agreement to buy pump maker Alder for 130 crore.
+acquisition|0|0|Alder Pumps will soon belong to Zorbex Motors.
+acquisition|0|0|Zorbex Motors is thinking about selling its cement business, sources said.
+order_win|+|64|Zorbex Motors was chosen to lay cables for the state grid, a project worth 64 crore.
+order_win|+|0|A big hotel chain will buy all its towels from Zorbex Motors.
+order_win|+|700|Zorbex Motors received an order for 700 buses from Kenya.
+regulatory|-|4|Zorbex Motors has to pay 4 crore after officials found it hid safety records.
+regulatory|+|0|The aviation ministry has said yes to new routes for Zorbex Motors.
+regulatory|-|0|The tax department has frozen two bank accounts of Zorbex Motors.
+regulatory|-|0|Zorbex Motors was barred from new building work until it meets pollution norms.
+results|+|48|Zorbex Motors earned 48 crore in the September quarter, up by a fifth.
+results|-|0|Profit at Zorbex Motors sank as raw material prices climbed.
+results|-|9|Zorbex Motors made a loss of 9 crore in its first year.
+results|+|0|Zorbex Motors enjoyed its best sales month in ten years.
+other|0|0|Zorbex Motors will open a training school in Nagpur.
+other|0|0|Zorbex Motors has picked a new colour for its taxis.
+other|0|0|The mayor had lunch at the Zorbex Motors canteen.
+other|+|0|Zorbex Motors earned praise for cleaning up a lake.
+other|-|0|A cyber attack knocked out Zorbex Motors ticket counters.
+other|0|0|Zorbex Motors is giving old laptops to village schools.
+recall|-|1100|Zorbex Motors ne 1100 geyser wapas mangaye kyunki unmein current aa raha tha.
+order_win|+|0|Zorbex Motors ko airport banane ka contract mil gaya.
